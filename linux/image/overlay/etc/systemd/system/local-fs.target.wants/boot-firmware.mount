@@ -1,0 +1,12 @@
+[Unit]
+Description=Ocellus firmware partition (config.txt, u-boot.bin, DTB, overlays)
+Before=local-fs.target
+
+[Mount]
+What=/dev/disk/by-partlabel/firmware
+Where=/boot/firmware
+Type=vfat
+Options=defaults,noatime,umask=0022,nofail
+
+[Install]
+WantedBy=local-fs.target

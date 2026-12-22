@@ -1,0 +1,9 @@
+#!/bin/sh
+# Name: SSH server
+on() { systemctl is-active --quiet ssh.service || systemctl is-active --quiet ssh.socket; }
+case "$1" in
+    state) if on; then echo on; else echo off; fi ;;
+    run)
+        if on; then systemctl disable --now ssh.socket ssh.service 2>/dev/null; ! on
+        else systemctl enable --now ssh.service; fi ;;
+esac

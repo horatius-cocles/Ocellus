@@ -1,0 +1,3608 @@
+From a8f87607f5b77cca55162e40f25edf32813ea479 Mon Sep 17 00:00:00 2001
+From: Ocellus <ocellus@localhost>
+Date: Mon, 21 Dec 2026 05:14:28 +0000
+Subject: [PATCH] Ocellus: import the Flipper One MCU, display and input drivers
+
+Copied from flipperdevices/flipper-linux-kernel 0086399 (drivers, headers,
+bindings, ABI docs). MFD_FLIPPER_ONE now also depends on ARCH_BCM2835 so the
+drivers build for the Compute Module 5 (BCM2712 + RP1). Written by Flipper Devices,
+GPL-2.0: see the header of each file.
+---
+ .../sysfs-class-led-driver-flipper-one        |  26 +
+ .../ABI/testing/sysfs-driver-flipper-one-mcu  |  41 +
+ .../sysfs-driver-flipper-one-mcu-update       |  77 ++
+ .../bindings/display/flipper,one-display.yaml |  76 ++
+ drivers/firmware/Kconfig                      |  15 +
+ drivers/firmware/Makefile                     |   1 +
+ drivers/firmware/flipper-one-mcu-update.c     | 920 ++++++++++++++++++
+ drivers/gpu/drm/tiny/Kconfig                  |  13 +
+ drivers/gpu/drm/tiny/Makefile                 |   2 +
+ drivers/gpu/drm/tiny/flipper-one-display.c    | 434 +++++++++
+ drivers/input/misc/Kconfig                    |  23 +
+ drivers/input/misc/Makefile                   |   2 +
+ drivers/input/misc/flipper-one-haptic.c       | 160 +++
+ drivers/input/misc/flipper-one-input.c        | 253 +++++
+ drivers/leds/rgb/Kconfig                      |  11 +
+ drivers/leds/rgb/Makefile                     |   1 +
+ drivers/leds/rgb/leds-flipper-one.c           | 200 ++++
+ drivers/mfd/Kconfig                           |  15 +
+ drivers/mfd/Makefile                          |   1 +
+ drivers/mfd/flipper-one-mcu.c                 | 435 +++++++++
+ drivers/usb/typec/ucsi/Kconfig                |  11 +
+ drivers/usb/typec/ucsi/Makefile               |   1 +
+ drivers/usb/typec/ucsi/ucsi_flipper_one.c     | 175 ++++
+ include/dt-bindings/mfd/flipper,one-mcu.h     |  19 +
+ include/linux/mfd/flipper-one-mcu.h           | 134 +++
+ sound/soc/codecs/Kconfig                      |  11 +
+ sound/soc/codecs/Makefile                     |   2 +
+ sound/soc/codecs/flipper-one-headset.c        | 249 +++++
+ 28 files changed, 3308 insertions(+)
+ create mode 100644 Documentation/ABI/testing/sysfs-class-led-driver-flipper-one
+ create mode 100644 Documentation/ABI/testing/sysfs-driver-flipper-one-mcu
+ create mode 100644 Documentation/ABI/testing/sysfs-driver-flipper-one-mcu-update
+ create mode 100644 Documentation/devicetree/bindings/display/flipper,one-display.yaml
+ create mode 100644 drivers/firmware/flipper-one-mcu-update.c
+ create mode 100644 drivers/gpu/drm/tiny/flipper-one-display.c
+ create mode 100644 drivers/input/misc/flipper-one-haptic.c
+ create mode 100644 drivers/input/misc/flipper-one-input.c
+ create mode 100644 drivers/leds/rgb/leds-flipper-one.c
+ create mode 100644 drivers/mfd/flipper-one-mcu.c
+ create mode 100644 drivers/usb/typec/ucsi/ucsi_flipper_one.c
+ create mode 100644 include/dt-bindings/mfd/flipper,one-mcu.h
+ create mode 100644 include/linux/mfd/flipper-one-mcu.h
+ create mode 100644 sound/soc/codecs/flipper-one-headset.c
+
+diff --git a/Documentation/ABI/testing/sysfs-class-led-driver-flipper-one b/Documentation/ABI/testing/sysfs-class-led-driver-flipper-one
+new file mode 100644
+index 000000000..1eb6c7806
+--- /dev/null
++++ b/Documentation/ABI/testing/sysfs-class-led-driver-flipper-one
+@@ -0,0 +1,26 @@
++What:		/sys/class/leds/<led>/device/link_brightness
++What:		/sys/class/leds/<led>/device/power_brightness
++What:		/sys/class/leds/<led>/device/wattmeter_brightness
++Date:		October 2026
++KernelVersion:	7.4
++Contact:	Alexey Charkov <alchark@flipper.net>
++Description:	(RW) The Flipper One MCU scales the brightness of each of its
++		LED groups by a per-group setting, from 0 (off) to 255 (full).
++		The link group holds the RGB LEDs registered by this driver;
++		the power and wattmeter groups are driven by the MCU itself.
++
++		The setting applies on top of the brightness and
++		multi_intensity of the individual LEDs: those still select a
++		colour and level relative to the group setting, and a group
++		setting of 0 keeps every LED in the group dark.
++
++		The MCU stores the setting in its flash, so it persists across
++		reboots and power cycles, and every write costs a flash write.
++		Use the brightness of individual LEDs for anything that changes
++		frequently, such as triggers or animations.
++
++		The setting can also be changed from the MCU's own menu, with
++		no notification to the host. Reading the file always returns
++		the current value from the MCU.
++
++		Format: %u
+diff --git a/Documentation/ABI/testing/sysfs-driver-flipper-one-mcu b/Documentation/ABI/testing/sysfs-driver-flipper-one-mcu
+new file mode 100644
+index 000000000..2cf5043fa
+--- /dev/null
++++ b/Documentation/ABI/testing/sysfs-driver-flipper-one-mcu
+@@ -0,0 +1,41 @@
++What:		/sys/bus/i2c/devices/<mcu_device>/cpustate
++Date:		July 2026
++KernelVersion:	7.1
++Contact:	Alexey Charkov <alchark@flipper.net>
++Description:	(RW) Reports the CPU/system power state to the Flipper One MCU
++		so it can present meaningful on-device feedback to the user.
++
++		Reading returns the last logical state name known to the driver.
++
++		Writing lets userspace announce transitions that the kernel
++		cannot observe on its own. Only the following values are
++		accepted; any other value returns -EINVAL:
++
++		 - ``online``: boot is complete and userspace is up. This is a
++		   sticky state and is restored automatically after resuming
++		   from suspend.
++		 - ``suspend-request``: userspace is preparing to suspend (for
++		   example, running its pre-suspend hooks). Announced before the
++		   kernel actually enters suspend.
++		 - ``reboot-request``: userspace has begun a reboot and is
++		   stopping services. Announced before the kernel starts its
++		   own shutdown sequence.
++		 - ``poweroff-request``: userspace has begun a power-off and is
++		   stopping services. Announced before the kernel starts its
++		   own shutdown sequence.
++		 - ``kexec-request``: userspace has begun a kexec into another
++		   kernel and is stopping services. Announced before the kernel
++		   starts its own shutdown sequence; power stays on throughout.
++		 - ``pivot-request``: userspace is about to hand over to another
++		   root filesystem on the running kernel (for example, a boot
++		   menu switching to the installed system). The kernel keeps
++		   running, so no kernel-managed state follows.
++
++		The ``*-request`` states are transient announcements and are not
++		restored after resume.
++
++		Other states (bootloader, kernel-init, suspend, shutting-down,
++		powered-off, restarting) are managed by the kernel and cannot
++		be written.
++
++		Format: %s.
+diff --git a/Documentation/ABI/testing/sysfs-driver-flipper-one-mcu-update b/Documentation/ABI/testing/sysfs-driver-flipper-one-mcu-update
+new file mode 100644
+index 000000000..9c5c88098
+--- /dev/null
++++ b/Documentation/ABI/testing/sysfs-driver-flipper-one-mcu-update
+@@ -0,0 +1,77 @@
++What:		/sys/bus/platform/drivers/flipper-one-fw-update/<dev>/firmware_version
++Date:		November 2026
++KernelVersion:	7.5
++Contact:	Alexey Charkov <alchark@flipper.net>
++Description:	(RO) Version of the firmware the Flipper One MCU is running,
++		as major.minor.patch, followed by -rcN for a release
++		candidate. An image without version information, such as an
++		untagged build, reads as 0.0.0. Reading fails with EOPNOTSUPP
++		on MCU firmware that does not support try-before-you-buy
++		images, which can only be updated over USB.
++
++		Images themselves are uploaded through the firmware upload
++		class as /sys/class/firmware/flipper-one-mcu/, see
++		sysfs-class-firmware. Both UF2 files and raw binary images
++		are accepted. The MCU stages a new image in its inactive slot
++		and switches to it once the host reboots or powers off,
++		cutting the host's power to do so. After a reboot it powers
++		the host again, after a power-off it leaves it off. Until
++		then this keeps reporting the old version.
++
++		Format: %u.%u.%u or %u.%u.%u-rc%u.
++
++What:		/sys/bus/platform/drivers/flipper-one-fw-update/<dev>/staged_version
++Date:		November 2026
++KernelVersion:	7.5
++Contact:	Alexey Charkov <alchark@flipper.net>
++Description:	(RO) Version of the image last staged in the inactive MCU
++		firmware slot since the MCU started, in the format of
++		firmware_version, or 0.0.0 if none was. Reading fails with
++		EOPNOTSUPP on MCU firmware that does not support
++		try-before-you-buy images.
++
++		Format: %u.%u.%u or %u.%u.%u-rc%u.
++
++What:		/sys/bus/platform/drivers/flipper-one-fw-update/<dev>/boot_slot
++Date:		November 2026
++KernelVersion:	7.5
++Contact:	Alexey Charkov <alchark@flipper.net>
++Description:	(RO) MCU firmware slot the MCU booted from. Reading fails
++		with EOPNOTSUPP on MCU firmware that does not support
++		try-before-you-buy images.
++
++		Access: Read
++
++		Valid values:
++		 - ``A``
++		 - ``B``
++
++What:		/sys/bus/platform/drivers/flipper-one-fw-update/<dev>/boot_type
++Date:		November 2026
++KernelVersion:	7.5
++Contact:	Alexey Charkov <alchark@flipper.net>
++Description:	(RO) How the MCU last booted. Reading fails with EOPNOTSUPP on
++		MCU firmware that does not support try-before-you-buy images.
++
++		Access: Read
++
++		Valid values:
++		 - ``normal``: an ordinary reset or power-up
++		 - ``flash-update``: the switch to a newly staged image
++		 - ``reverted``: the previous image, after a newly staged
++		   one failed to boot
++		 - ``unknown``: a boot type this driver doesn't know
++
++What:		/sys/bus/platform/drivers/flipper-one-fw-update/<dev>/target
++Date:		November 2026
++KernelVersion:	7.5
++Contact:	Alexey Charkov <alchark@flipper.net>
++Description:	(RO) Name of the MCU firmware build target that matches this
++		board revision, as used in the names of published MCU
++		firmware images (for example "f1"). Userspace uses it to pick
++		the image to upload; the driver cannot tell from an image
++		which target it was built for.
++
++		Absent on board revisions the driver does not know.
++
++		Format: %s.
+diff --git a/Documentation/devicetree/bindings/display/flipper,one-display.yaml b/Documentation/devicetree/bindings/display/flipper,one-display.yaml
+new file mode 100644
+index 000000000..6409a09e7
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/flipper,one-display.yaml
+@@ -0,0 +1,76 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/flipper,one-display.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Flipper One display
++
++maintainers:
++  - Alexey Charkov <alchark@flipper.net>
++
++description:
++  Flipper One is a handheld network multi-tool, which includes a custom
++  grayscale LCD panel driven by an MCU accepting image contents over a SPI bus.
++  The image data must consist of a full frame in each transmission, signalled
++  by the "active" GPIO line. One byte per pixel is used, with 0 representing
++  black and 255 white, lower two bits are discarded, and the expected frame
++  size is 258x144 pixels of which the leftmost 256x144 are visible.
++
++  The MCU expects SPI mode 3 (CPOL=1, CPHA=1), up to 24MHz frequency.
++
++allOf:
++  - $ref: /schemas/spi/spi-peripheral-props.yaml#
++
++properties:
++  compatible:
++    enum:
++      - flipper,one-display
++
++  reg:
++    maxItems: 1
++
++  spi-cpha: true
++  spi-cpol: true
++
++  spi-max-frequency:
++    maximum: 35000000
++
++  active-gpios:
++    maxItems: 1
++    description: Frame data is being transmitted when this line is asserted.
++      Deassert to signal the end of frame.
++
++  interrupts:
++    maxItems: 1
++    description: Request from the MCU to transmit the current frame again,
++      raised when it shows the image again without having one.
++
++required:
++  - compatible
++  - reg
++  - active-gpios
++  - spi-max-frequency
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++    spi {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        display@0 {
++            compatible = "flipper,one-display";
++            reg = <0>;
++            active-gpios = <&gpio4 6 GPIO_ACTIVE_LOW>;
++            interrupt-parent = <&mcu>;
++            interrupts = <6>;
++            spi-max-frequency = <20000000>;
++            spi-cpha;
++            spi-cpol;
++            spi-rx-bus-width = <0>;
++        };
++    };
++...
+diff --git a/drivers/firmware/Kconfig b/drivers/firmware/Kconfig
+index cefa8fef4..5246fa064 100644
+--- a/drivers/firmware/Kconfig
++++ b/drivers/firmware/Kconfig
+@@ -91,6 +91,21 @@ config FIRMWARE_MEMMAP
+ 
+       See also Documentation/ABI/testing/sysfs-firmware-memmap.
+ 
++config FLIPPER_ONE_MCU_UPDATE
++	tristate "Flipper One MCU firmware update"
++	depends on MFD_FLIPPER_ONE
++	select CRC_ITU_T
++	select FW_LOADER
++	select FW_UPLOAD
++	help
++	  Say Y here to update the firmware of the MCU on the Flipper One
++	  networking multitool over its I2C link to the CPU. Images are
++	  uploaded through the firmware upload class, in UF2 or raw binary
++	  form, and staged in the inactive MCU flash slot.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called flipper-one-mcu-update.
++
+ config DMIID
+     bool "Export DMI identification via sysfs to userspace"
+     depends on DMI
+diff --git a/drivers/firmware/Makefile b/drivers/firmware/Makefile
+index a31995f54..b7a1b4119 100644
+--- a/drivers/firmware/Makefile
++++ b/drivers/firmware/Makefile
+@@ -14,6 +14,7 @@ obj-$(CONFIG_INTEL_STRATIX10_RSU)     += stratix10-rsu.o
+ obj-$(CONFIG_ISCSI_IBFT_FIND)	+= iscsi_ibft_find.o
+ obj-$(CONFIG_ISCSI_IBFT)	+= iscsi_ibft.o
+ obj-$(CONFIG_FIRMWARE_MEMMAP)	+= memmap.o
++obj-$(CONFIG_FLIPPER_ONE_MCU_UPDATE) += flipper-one-mcu-update.o
+ obj-$(CONFIG_MTK_ADSP_IPC)	+= mtk-adsp-ipc.o
+ obj-$(CONFIG_RASPBERRYPI_FIRMWARE) += raspberrypi.o
+ obj-$(CONFIG_FIRMWARE_RP1)	+= rp1-fw.o
+diff --git a/drivers/firmware/flipper-one-mcu-update.c b/drivers/firmware/flipper-one-mcu-update.c
+new file mode 100644
+index 000000000..b55203ef3
+--- /dev/null
++++ b/drivers/firmware/flipper-one-mcu-update.c
+@@ -0,0 +1,920 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * Flipper One MCU firmware update driver
++ */
++
++#include <linux/bitfield.h>
++#include <linux/cleanup.h>
++#include <linux/crc-itu-t.h>
++#include <linux/delay.h>
++#include <linux/firmware.h>
++#include <linux/jiffies.h>
++#include <linux/minmax.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/pm.h>
++#include <linux/regmap.h>
++#include <linux/sizes.h>
++#include <linux/sysfs.h>
++#include <linux/unaligned.h>
++
++#include <linux/mfd/flipper-one-mcu.h>
++
++/*
++ * Updater states, errors and commands are part of the wire protocol shared
++ * with the MCU firmware; keep them in sync with its updater service.
++ */
++enum fo_fwupd_state {
++	FO_FWUPD_STATE_IDLE = 0,
++	FO_FWUPD_STATE_RUNNING,
++	FO_FWUPD_STATE_BUSY,
++	FO_FWUPD_STATE_DONE,
++	FO_FWUPD_STATE_ERROR,
++};
++
++enum fo_fwupd_error {
++	FO_FWUPD_ERR_NONE = 0,
++	FO_FWUPD_ERR_NOT_STARTED,
++	FO_FWUPD_ERR_SIZE,
++	FO_FWUPD_ERR_BLOCK_CRC,
++	FO_FWUPD_ERR_BLOCK_INDEX,
++	FO_FWUPD_ERR_FW_CRC,
++	FO_FWUPD_ERR_FW_VERSION,
++	FO_FWUPD_ERR_PROTOCOL,
++	FO_FWUPD_ERR_FW_WRITE,
++	FO_FWUPD_ERR_FW_INVALIDATE,
++	FO_FWUPD_ERR_FW_PARAMS,
++	FO_FWUPD_ERR_NUM
++};
++
++#define FO_FWUPD_CMD_START		1
++#define FO_FWUPD_CMD_ABORT		2
++
++/* Firmware version as packed by the MCU build, in its version and patch registers */
++#define FO_FWUPD_VERSION_MAJOR		GENMASK(15, 8)
++#define FO_FWUPD_VERSION_MINOR		GENMASK(7, 0)
++#define FO_FWUPD_PATCH_PATCH		GENMASK(15, 8)
++#define FO_FWUPD_PATCH_STAGE		GENMASK(7, 0)
++/* Stage N is -rcN, 0 an untagged build that reads as all zeroes */
++#define FO_FWUPD_STAGE_RELEASE		0xff
++#define FO_FWUPD_VERSION_LEN		sizeof("255.255.255-rc254")
++
++#define FO_FWUPD_BOOT_TYPE_NORMAL	0
++#define FO_FWUPD_BOOT_TYPE_FLASH_UPDATE	1
++#define FO_FWUPD_BOOT_TYPE_REVERTED	2
++
++#define FO_FWUPD_START_ACK_MS		1000
++#define FO_FWUPD_ERASE_MS		120000
++#define FO_FWUPD_BLOCK_MS		5000
++#define FO_FWUPD_FINALIZE_MS		5000
++#define FO_FWUPD_ABORT_MS		5000
++
++#define FO_FWUPD_ERASE_POLL_US		20000
++#define FO_FWUPD_POLL_US		1000
++
++/* Flash address of the image start, as seen from inside its partition */
++#define FO_FWUPD_FLASH_BASE		0x10000000
++
++/* The RP2350 boot ROM looks for the first picobin block in the first 4 KiB */
++#define PICOBIN_BLOCK_MARKER_START	0xffffded3
++#define PICOBIN_SEARCH_LEN		SZ_4K
++#define PICOBIN_ITEM_TYPE		GENMASK(6, 0)
++#define PICOBIN_ITEM_SIZE_2BYTES	BIT(7)
++#define PICOBIN_ITEM_IMAGE_TYPE		0x42
++#define PICOBIN_ITEM_LAST		0x7f
++
++/* UF2 container, as produced by picotool */
++#define UF2_MAGIC_START0		0x0a324655
++#define UF2_MAGIC_START1		0x9e5d5157
++#define UF2_MAGIC_END			0x0ab16f30
++#define UF2_FLAG_NOT_MAIN_FLASH		BIT(0)
++#define UF2_FLAG_FAMILY_ID		BIT(13)
++#define UF2_FLAG_EXTENSION_TAGS		BIT(15)
++#define UF2_FAMILY_RP2350_ARM_S		0xe48bff59
++/* Size byte and 24-bit type of the tag marking a block to be skipped */
++#define UF2_TAG_RP2_IGNORE_BLOCK	0x9957e304
++#define UF2_DATA_LEN			476
++
++struct uf2_block {
++	__le32 magic_start0;
++	__le32 magic_start1;
++	__le32 flags;
++	__le32 target_addr;
++	__le32 payload_size;
++	__le32 block_no;
++	__le32 num_blocks;
++	__le32 family_id;
++	u8 data[UF2_DATA_LEN];
++	__le32 magic_end;
++} __packed;
++static_assert(sizeof(struct uf2_block) == 512);
++
++struct fo_fwupd {
++	struct device *dev;
++	struct regmap *regmap;
++	struct fw_upload *fwl;
++	/* MCU firmware build target matching this board, if known */
++	const char *target;
++
++	/* Serialises starting an update against system suspend */
++	struct mutex lock;
++	bool busy;
++	bool suspended;
++
++	bool uf2;
++	u16 blocks;
++	u16 next_block;
++	bool cancel_req;
++	bool done;
++	u8 frame[FOMCU_FWUPD_FRAME_LEN];
++	/* Start of the image, where its picobin blocks live */
++	u8 head[PICOBIN_SEARCH_LEN];
++};
++
++static const char * const fo_fwupd_err_names[FO_FWUPD_ERR_NUM] = {
++	[FO_FWUPD_ERR_NONE]		= "unspecified",
++	[FO_FWUPD_ERR_NOT_STARTED]	= "update unavailable",
++	[FO_FWUPD_ERR_SIZE]		= "image size",
++	[FO_FWUPD_ERR_BLOCK_CRC]	= "block CRC",
++	[FO_FWUPD_ERR_BLOCK_INDEX]	= "block index",
++	[FO_FWUPD_ERR_FW_CRC]		= "image CRC",
++	[FO_FWUPD_ERR_FW_VERSION]	= "image version",
++	[FO_FWUPD_ERR_PROTOCOL]		= "protocol",
++	[FO_FWUPD_ERR_FW_WRITE]		= "flash write",
++	[FO_FWUPD_ERR_FW_INVALIDATE]	= "partition invalidation",
++	[FO_FWUPD_ERR_FW_PARAMS]	= "missing parameters",
++};
++
++static const enum fw_upload_err fo_fwupd_err_map[FO_FWUPD_ERR_NUM] = {
++	[FO_FWUPD_ERR_NONE]		= FW_UPLOAD_ERR_HW_ERROR,
++	[FO_FWUPD_ERR_NOT_STARTED]	= FW_UPLOAD_ERR_HW_ERROR,
++	[FO_FWUPD_ERR_SIZE]		= FW_UPLOAD_ERR_INVALID_SIZE,
++	[FO_FWUPD_ERR_BLOCK_CRC]	= FW_UPLOAD_ERR_RW_ERROR,
++	[FO_FWUPD_ERR_BLOCK_INDEX]	= FW_UPLOAD_ERR_RW_ERROR,
++	[FO_FWUPD_ERR_FW_CRC]		= FW_UPLOAD_ERR_FW_INVALID,
++	[FO_FWUPD_ERR_FW_VERSION]	= FW_UPLOAD_ERR_FW_INVALID,
++	[FO_FWUPD_ERR_PROTOCOL]		= FW_UPLOAD_ERR_RW_ERROR,
++	[FO_FWUPD_ERR_FW_WRITE]		= FW_UPLOAD_ERR_HW_ERROR,
++	[FO_FWUPD_ERR_FW_INVALIDATE]	= FW_UPLOAD_ERR_HW_ERROR,
++	[FO_FWUPD_ERR_FW_PARAMS]	= FW_UPLOAD_ERR_HW_ERROR,
++};
++
++static enum fw_upload_err fo_fwupd_mcu_error(struct fo_fwupd *fw,
++					     unsigned int error)
++{
++	if (error >= FO_FWUPD_ERR_NUM) {
++		dev_err(fw->dev, "MCU reported unknown update error %u\n",
++			error);
++		return FW_UPLOAD_ERR_HW_ERROR;
++	}
++
++	dev_err(fw->dev, "MCU reported %s error\n", fo_fwupd_err_names[error]);
++	return fo_fwupd_err_map[error];
++}
++
++/*
++ * Poll until the MCU reaches one of @states. A latched error, a cancel request
++ * and the timeout all end the wait early. @what names the wait in the timeout
++ * message; NULL leaves reporting the timeout to the caller.
++ */
++static enum fw_upload_err fo_fwupd_wait(struct fo_fwupd *fw,
++					unsigned long states,
++					unsigned int timeout_ms,
++					unsigned int poll_us, const char *what)
++{
++	unsigned long deadline = jiffies + msecs_to_jiffies(timeout_ms);
++	unsigned int val, state;
++	int ret;
++
++	for (;;) {
++		if (READ_ONCE(fw->cancel_req))
++			return FW_UPLOAD_ERR_CANCELED;
++
++		ret = regmap_read(fw->regmap, FOMCU_REG_FWUPD_STATUS, &val);
++		if (ret) {
++			dev_err(fw->dev, "Failed to read update status: %d\n",
++				ret);
++			return FW_UPLOAD_ERR_RW_ERROR;
++		}
++
++		state = FIELD_GET(FOMCU_FWUPD_STATUS_STATE, val);
++		if (state == FO_FWUPD_STATE_ERROR)
++			return fo_fwupd_mcu_error(fw,
++					FIELD_GET(FOMCU_FWUPD_STATUS_ERROR, val));
++		if (state > FO_FWUPD_STATE_ERROR) {
++			dev_err(fw->dev, "MCU reported unknown update state %u\n",
++				state);
++			return FW_UPLOAD_ERR_HW_ERROR;
++		}
++		if (states & BIT(state))
++			return FW_UPLOAD_ERR_NONE;
++
++		if (time_after(jiffies, deadline)) {
++			if (what)
++				dev_err(fw->dev,
++					"Timed out waiting for %s (state %u)\n",
++					what, state);
++			return FW_UPLOAD_ERR_TIMEOUT;
++		}
++
++		fsleep(poll_us);
++	}
++}
++
++/* Return the MCU to idle, also clearing a latched error */
++static int fo_fwupd_abort(struct fo_fwupd *fw)
++{
++	unsigned int val;
++	int ret;
++
++	ret = regmap_write(fw->regmap, FOMCU_REG_FWUPD_CMD, FO_FWUPD_CMD_ABORT);
++	if (ret)
++		goto err;
++
++	ret = regmap_read_poll_timeout(fw->regmap, FOMCU_REG_FWUPD_STATUS, val,
++				       FIELD_GET(FOMCU_FWUPD_STATUS_STATE, val) ==
++						FO_FWUPD_STATE_IDLE,
++				       FO_FWUPD_POLL_US,
++				       FO_FWUPD_ABORT_MS * USEC_PER_MSEC);
++	if (!ret)
++		return 0;
++
++err:
++	dev_err(fw->dev, "Failed to abort the update: %d\n", ret);
++	return ret;
++}
++
++/*
++ * Report the slot the MCU booted from and how it got there. Updaters from
++ * before try-before-you-buy images map no such register, and it reads as 0.
++ * Those can't switch to any image built since: the boot ROM runs such an
++ * image only from a flash-update boot, which they never make. They also read
++ * its version as a downgrade and wipe the running slot, leaving nothing to
++ * boot. Treat them as not supported at all.
++ */
++static int fo_fwupd_boot_status(struct fo_fwupd *fw, unsigned int *slot,
++				unsigned int *type)
++{
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(fw->regmap, FOMCU_REG_FWUPD_BOOT_STATUS, &val);
++	if (ret)
++		return ret;
++
++	*slot = FIELD_GET(FOMCU_FWUPD_BOOT_SLOT, val);
++	*type = FIELD_GET(FOMCU_FWUPD_BOOT_TYPE, val);
++	return *slot == 'A' || *slot == 'B' ? 0 : -EOPNOTSUPP;
++}
++
++/* Let suspend through again and forget any cancel of the finished update */
++static void fo_fwupd_finish(struct fo_fwupd *fw)
++{
++	guard(mutex)(&fw->lock);
++
++	WRITE_ONCE(fw->cancel_req, false);
++	fw->busy = false;
++}
++
++static bool fo_uf2_is_block(const struct uf2_block *blk)
++{
++	return le32_to_cpu(blk->magic_start0) == UF2_MAGIC_START0 &&
++	       le32_to_cpu(blk->magic_start1) == UF2_MAGIC_START1 &&
++	       le32_to_cpu(blk->magic_end) == UF2_MAGIC_END;
++}
++
++static bool fo_uf2_is_skipped(const struct uf2_block *blk)
++{
++	u32 payload_size = le32_to_cpu(blk->payload_size);
++	u32 flags = le32_to_cpu(blk->flags);
++	u32 off, tag;
++
++	if (flags & UF2_FLAG_NOT_MAIN_FLASH)
++		return true;
++	if (!(flags & UF2_FLAG_EXTENSION_TAGS) || payload_size > UF2_DATA_LEN)
++		return false;
++
++	/* Each tag is a size byte and a 24-bit type, padded to a word */
++	off = ALIGN(payload_size, 4);
++	while (off + 4 <= UF2_DATA_LEN) {
++		tag = get_unaligned_le32(&blk->data[off]);
++		if (!(tag & 0xff))
++			break;
++		if (tag == UF2_TAG_RP2_IGNORE_BLOCK)
++			return true;
++		off += ALIGN(tag & 0xff, 4);
++	}
++
++	return false;
++}
++
++/*
++ * Find image block @index at the start of @data. Report its payload, how long
++ * it is, and how many bytes of @data it spans together with any UF2 blocks
++ * skipped on the way. A NULL payload means @data holds no further blocks.
++ */
++static enum fw_upload_err fo_fwupd_next_block(struct fo_fwupd *fw,
++					      const u8 *data, u32 size,
++					      u32 index, const u8 **payload,
++					      u32 *len, u32 *consumed)
++{
++	const struct uf2_block *blk;
++	u32 off;
++
++	if (!fw->uf2) {
++		*payload = data;
++		*len = min(size, FOMCU_FWUPD_BLOCK_SIZE);
++		*consumed = *len;
++		return FW_UPLOAD_ERR_NONE;
++	}
++
++	for (off = 0; off < size; off += sizeof(*blk)) {
++		blk = (const struct uf2_block *)(data + off);
++		if (!fo_uf2_is_block(blk)) {
++			dev_err(fw->dev, "Malformed UF2 block\n");
++			return FW_UPLOAD_ERR_FW_INVALID;
++		}
++
++		if (fo_uf2_is_skipped(blk))
++			continue;
++
++		if (!(le32_to_cpu(blk->flags) & UF2_FLAG_FAMILY_ID) ||
++		    le32_to_cpu(blk->family_id) != UF2_FAMILY_RP2350_ARM_S) {
++			dev_err(fw->dev, "UF2 block is not for an RP2350 Arm image\n");
++			return FW_UPLOAD_ERR_FW_INVALID;
++		}
++
++		if (le32_to_cpu(blk->payload_size) != FOMCU_FWUPD_BLOCK_SIZE ||
++		    le32_to_cpu(blk->target_addr) !=
++				FO_FWUPD_FLASH_BASE + index * FOMCU_FWUPD_BLOCK_SIZE) {
++			dev_err(fw->dev, "UF2 block does not continue the image at block %u\n",
++				index);
++			return FW_UPLOAD_ERR_FW_INVALID;
++		}
++
++		*payload = blk->data;
++		*len = FOMCU_FWUPD_BLOCK_SIZE;
++		*consumed = off + sizeof(*blk);
++		return FW_UPLOAD_ERR_NONE;
++	}
++
++	*payload = NULL;
++	*len = 0;
++	*consumed = size;
++	return FW_UPLOAD_ERR_NONE;
++}
++
++/*
++ * Look for an image definition: a picobin block with an IMAGE_TYPE item.
++ * Other blocks, such as a partition table, don't define an image.
++ */
++static bool fo_fwupd_find_image_def(const u8 *data, u32 len)
++{
++	u32 off, item, word, size;
++
++	for (off = 0; off + 4 <= len; off += 4) {
++		if (get_unaligned_le32(data + off) != PICOBIN_BLOCK_MARKER_START)
++			continue;
++
++		for (item = off + 4; item + 4 <= len; item += size * 4) {
++			word = get_unaligned_le32(data + item);
++			if (word & PICOBIN_ITEM_SIZE_2BYTES)
++				size = (word >> 8) & 0xffff;
++			else
++				size = (word >> 8) & 0xff;
++
++			if (FIELD_GET(PICOBIN_ITEM_TYPE, word) == PICOBIN_ITEM_LAST ||
++			    !size)
++				break;
++
++			if (FIELD_GET(PICOBIN_ITEM_TYPE, word) ==
++						PICOBIN_ITEM_IMAGE_TYPE)
++				return true;
++		}
++	}
++
++	return false;
++}
++
++/*
++ * Walk the whole image before the MCU erases anything, so that a file which
++ * is not an RP2350 image cannot cost the rollback image in the inactive slot.
++ */
++static enum fw_upload_err fo_fwupd_parse(struct fo_fwupd *fw, const u8 *data,
++					 u32 size, u16 *crc)
++{
++	u32 off = 0, blocks = 0, len, consumed, head_off;
++	enum fw_upload_err ret;
++	const u8 *payload;
++
++	fw->uf2 = size >= sizeof(struct uf2_block) &&
++		  fo_uf2_is_block((const struct uf2_block *)data);
++	if (fw->uf2 && size % sizeof(struct uf2_block)) {
++		dev_err(fw->dev, "UF2 file size is not a multiple of its block size\n");
++		return FW_UPLOAD_ERR_INVALID_SIZE;
++	}
++
++	*crc = 0;
++	while (off < size) {
++		ret = fo_fwupd_next_block(fw, data + off, size - off, blocks,
++					  &payload, &len, &consumed);
++		if (ret != FW_UPLOAD_ERR_NONE)
++			return ret;
++
++		off += consumed;
++		if (!payload)
++			break;
++
++		if (blocks == U16_MAX) {
++			dev_err(fw->dev, "Image is too large\n");
++			return FW_UPLOAD_ERR_INVALID_SIZE;
++		}
++
++		head_off = blocks * FOMCU_FWUPD_BLOCK_SIZE;
++		if (head_off < PICOBIN_SEARCH_LEN) {
++			memcpy(fw->head + head_off, payload, len);
++			memset(fw->head + head_off + len, 0,
++			       FOMCU_FWUPD_BLOCK_SIZE - len);
++		}
++
++		/* The MCU checks the image as sent, zero padding included */
++		*crc = crc_itu_t(*crc, payload, len);
++		for (; len < FOMCU_FWUPD_BLOCK_SIZE; len++)
++			*crc = crc_itu_t_byte(*crc, 0);
++
++		blocks++;
++	}
++
++	if (!blocks) {
++		dev_err(fw->dev, "Image is empty\n");
++		return FW_UPLOAD_ERR_INVALID_SIZE;
++	}
++
++	if (!fo_fwupd_find_image_def(fw->head,
++				     min(blocks * FOMCU_FWUPD_BLOCK_SIZE,
++					 PICOBIN_SEARCH_LEN))) {
++		dev_err(fw->dev, "Image has no RP2350 image definition\n");
++		return FW_UPLOAD_ERR_FW_INVALID;
++	}
++
++	fw->blocks = blocks;
++	fw->next_block = 0;
++	return FW_UPLOAD_ERR_NONE;
++}
++
++static enum fw_upload_err fo_fwupd_prepare(struct fw_upload *fwl,
++					   const u8 *data, u32 size)
++{
++	struct fo_fwupd *fw = fwl->dd_handle;
++	unsigned int val, slot, type;
++	enum fw_upload_err ret;
++	int err;
++	u16 crc;
++
++	scoped_guard(mutex, &fw->lock) {
++		if (fw->suspended)
++			return FW_UPLOAD_ERR_BUSY;
++		fw->busy = true;
++	}
++
++	/* cancel_req is left alone: a cancel may arrive before prepare() */
++	fw->done = false;
++
++	err = fo_fwupd_boot_status(fw, &slot, &type);
++	if (err == -EOPNOTSUPP) {
++		dev_err(fw->dev, "MCU firmware does not support updates over I2C, update it over USB\n");
++		ret = FW_UPLOAD_ERR_HW_ERROR;
++		goto err;
++	}
++	if (err) {
++		ret = FW_UPLOAD_ERR_RW_ERROR;
++		goto err;
++	}
++
++	ret = fo_fwupd_parse(fw, data, size, &crc);
++	if (ret != FW_UPLOAD_ERR_NONE)
++		goto err;
++
++	if (regmap_read(fw->regmap, FOMCU_REG_FWUPD_STATUS, &val)) {
++		ret = FW_UPLOAD_ERR_RW_ERROR;
++		goto err;
++	}
++
++	/* A previous update may have been interrupted or left an error */
++	if (FIELD_GET(FOMCU_FWUPD_STATUS_STATE, val) != FO_FWUPD_STATE_IDLE &&
++	    fo_fwupd_abort(fw)) {
++		ret = FW_UPLOAD_ERR_BUSY;
++		goto err;
++	}
++
++	if (READ_ONCE(fw->cancel_req)) {
++		ret = FW_UPLOAD_ERR_CANCELED;
++		goto err;
++	}
++
++	if (regmap_write(fw->regmap, FOMCU_REG_FWUPD_CRC, crc) ||
++	    regmap_write(fw->regmap, FOMCU_REG_FWUPD_BLOCKS, fw->blocks) ||
++	    regmap_write(fw->regmap, FOMCU_REG_FWUPD_CMD, FO_FWUPD_CMD_START)) {
++		ret = FW_UPLOAD_ERR_RW_ERROR;
++		goto err_abort;
++	}
++
++	/* The MCU leaves idle right away, before it starts erasing */
++	ret = fo_fwupd_wait(fw, BIT(FO_FWUPD_STATE_RUNNING) |
++				BIT(FO_FWUPD_STATE_BUSY) |
++				BIT(FO_FWUPD_STATE_DONE),
++			    FO_FWUPD_START_ACK_MS, FO_FWUPD_POLL_US, NULL);
++	if (ret == FW_UPLOAD_ERR_TIMEOUT) {
++		dev_err(fw->dev, "MCU did not start the update, its firmware may not support updates\n");
++		ret = FW_UPLOAD_ERR_HW_ERROR;
++	}
++	if (ret != FW_UPLOAD_ERR_NONE)
++		goto err_abort;
++
++	ret = fo_fwupd_wait(fw, BIT(FO_FWUPD_STATE_RUNNING), FO_FWUPD_ERASE_MS,
++			    FO_FWUPD_ERASE_POLL_US, "flash erase");
++	if (ret != FW_UPLOAD_ERR_NONE)
++		goto err_abort;
++
++	return FW_UPLOAD_ERR_NONE;
++
++err_abort:
++	/* The upload core only runs cleanup() once prepare() has succeeded */
++	fo_fwupd_abort(fw);
++err:
++	fo_fwupd_finish(fw);
++	return ret;
++}
++
++static enum fw_upload_err fo_fwupd_write(struct fw_upload *fwl, const u8 *data,
++					 u32 offset, u32 size, u32 *written)
++{
++	struct fo_fwupd *fw = fwl->dd_handle;
++	u32 len, consumed;
++	enum fw_upload_err ret;
++	const u8 *payload;
++	u16 block_crc;
++	int err;
++
++	ret = fo_fwupd_next_block(fw, data + offset, size, fw->next_block,
++				  &payload, &len, &consumed);
++	if (ret != FW_UPLOAD_ERR_NONE)
++		return ret;
++	if (!payload)
++		return FW_UPLOAD_ERR_FW_INVALID;
++
++	/*
++	 * A RUNNING read may predate the MCU picking up the previous frame.
++	 * That is harmless: the MCU queues frames and handles them in order,
++	 * up to four at a time, and latches a protocol error on overflow.
++	 * Each frame also takes longer on the bus than the MCU needs to
++	 * program it, so the queue doesn't build up.
++	 */
++	ret = fo_fwupd_wait(fw, BIT(FO_FWUPD_STATE_RUNNING), FO_FWUPD_BLOCK_MS,
++			    FO_FWUPD_POLL_US, "the next block");
++	if (ret != FW_UPLOAD_ERR_NONE)
++		return ret;
++
++	memcpy(fw->frame, payload, len);
++	memset(fw->frame + len, 0, FOMCU_FWUPD_BLOCK_SIZE - len);
++	block_crc = crc_itu_t(0, fw->frame, FOMCU_FWUPD_BLOCK_SIZE);
++	put_unaligned_le16(fw->next_block, &fw->frame[FOMCU_FWUPD_BLOCK_SIZE]);
++	put_unaligned_le16(block_crc, &fw->frame[FOMCU_FWUPD_BLOCK_SIZE + 2]);
++
++	/* The MCU only takes a frame written in a single transfer */
++	err = regmap_raw_write(fw->regmap, FOMCU_REG_FWUPD_DATA, fw->frame,
++			       sizeof(fw->frame));
++	if (err) {
++		dev_err(fw->dev, "Failed to send block %u: %d\n",
++			fw->next_block, err);
++		return FW_UPLOAD_ERR_RW_ERROR;
++	}
++
++	/* Whatever follows the last block holds nothing for the MCU */
++	if (++fw->next_block == fw->blocks)
++		consumed = size;
++
++	*written = consumed;
++	return FW_UPLOAD_ERR_NONE;
++}
++
++static enum fw_upload_err fo_fwupd_poll_complete(struct fw_upload *fwl)
++{
++	struct fo_fwupd *fw = fwl->dd_handle;
++	enum fw_upload_err ret;
++
++	ret = fo_fwupd_wait(fw, BIT(FO_FWUPD_STATE_DONE), FO_FWUPD_FINALIZE_MS,
++			    FO_FWUPD_POLL_US, "image verification");
++	if (ret != FW_UPLOAD_ERR_NONE)
++		return ret;
++
++	/* The image is in place: whatever happens next, don't abort it */
++	fw->done = true;
++
++	/*
++	 * The MCU only boots the staged image when told to, once the host
++	 * restarts or powers off. The host announces that after its devices
++	 * are shut down, so nothing needs waiting for. Without the switch
++	 * armed, the update would just sit in the inactive slot.
++	 */
++	if (regmap_write(fw->regmap, FOMCU_REG_SYSRST_DELAY, 0) ||
++	    regmap_write(fw->regmap, FOMCU_REG_SYSRST_MODE,
++			 FOMCU_SYSRST_MODE_SWITCH)) {
++		dev_err(fw->dev, "Failed to arm the switch to the new MCU firmware\n");
++		return FW_UPLOAD_ERR_RW_ERROR;
++	}
++
++	dev_info(fw->dev, "MCU firmware staged, it runs once the host reboots or powers off\n");
++	return FW_UPLOAD_ERR_NONE;
++}
++
++static void fo_fwupd_cancel(struct fw_upload *fwl)
++{
++	struct fo_fwupd *fw = fwl->dd_handle;
++
++	WRITE_ONCE(fw->cancel_req, true);
++}
++
++static void fo_fwupd_cleanup(struct fw_upload *fwl)
++{
++	struct fo_fwupd *fw = fwl->dd_handle;
++
++	if (!fw->done)
++		fo_fwupd_abort(fw);
++
++	fo_fwupd_finish(fw);
++}
++
++static const struct fw_upload_ops fo_fwupd_ops = {
++	.prepare	= fo_fwupd_prepare,
++	.write		= fo_fwupd_write,
++	.poll_complete	= fo_fwupd_poll_complete,
++	.cancel		= fo_fwupd_cancel,
++	.cleanup	= fo_fwupd_cleanup,
++};
++
++/* major.minor.patch as the MCU spells it, with -rcN for a release candidate */
++static int fo_fwupd_read_version(struct fo_fwupd *fw, unsigned int version_reg,
++				 unsigned int patch_reg, char *str, size_t len)
++{
++	unsigned int version, patch, stage;
++	int n, ret;
++
++	ret = regmap_read(fw->regmap, version_reg, &version);
++	if (ret)
++		return ret;
++
++	ret = regmap_read(fw->regmap, patch_reg, &patch);
++	if (ret)
++		return ret;
++
++	n = scnprintf(str, len, "%lu.%lu.%lu",
++		      FIELD_GET(FO_FWUPD_VERSION_MAJOR, version),
++		      FIELD_GET(FO_FWUPD_VERSION_MINOR, version),
++		      FIELD_GET(FO_FWUPD_PATCH_PATCH, patch));
++
++	stage = FIELD_GET(FO_FWUPD_PATCH_STAGE, patch);
++	if (stage && stage != FO_FWUPD_STAGE_RELEASE)
++		scnprintf(str + n, len - n, "-rc%u", stage);
++
++	return 0;
++}
++
++static ssize_t fo_fwupd_show_version(struct fo_fwupd *fw, char *buf,
++				     unsigned int version_reg,
++				     unsigned int patch_reg)
++{
++	char version[FO_FWUPD_VERSION_LEN];
++	unsigned int slot, type;
++	int ret;
++
++	ret = fo_fwupd_boot_status(fw, &slot, &type);
++	if (ret)
++		return ret;
++
++	ret = fo_fwupd_read_version(fw, version_reg, patch_reg, version,
++				    sizeof(version));
++	if (ret)
++		return ret;
++
++	return sysfs_emit(buf, "%s\n", version);
++}
++
++static ssize_t firmware_version_show(struct device *dev,
++				     struct device_attribute *attr, char *buf)
++{
++	return fo_fwupd_show_version(dev_get_drvdata(dev), buf,
++				     FOMCU_REG_FWUPD_VERSION,
++				     FOMCU_REG_FWUPD_PATCH);
++}
++static DEVICE_ATTR_RO(firmware_version);
++
++static ssize_t staged_version_show(struct device *dev,
++				   struct device_attribute *attr, char *buf)
++{
++	return fo_fwupd_show_version(dev_get_drvdata(dev), buf,
++				     FOMCU_REG_FWUPD_STAGED_VERSION,
++				     FOMCU_REG_FWUPD_STAGED_PATCH);
++}
++static DEVICE_ATTR_RO(staged_version);
++
++static ssize_t boot_slot_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct fo_fwupd *fw = dev_get_drvdata(dev);
++	unsigned int slot, type;
++	int ret;
++
++	ret = fo_fwupd_boot_status(fw, &slot, &type);
++	if (ret)
++		return ret;
++
++	return sysfs_emit(buf, "%c\n", slot);
++}
++static DEVICE_ATTR_RO(boot_slot);
++
++static ssize_t boot_type_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct fo_fwupd *fw = dev_get_drvdata(dev);
++	unsigned int slot, type;
++	int ret;
++
++	ret = fo_fwupd_boot_status(fw, &slot, &type);
++	if (ret)
++		return ret;
++
++	switch (type) {
++	case FO_FWUPD_BOOT_TYPE_NORMAL:
++		return sysfs_emit(buf, "normal\n");
++	case FO_FWUPD_BOOT_TYPE_FLASH_UPDATE:
++		return sysfs_emit(buf, "flash-update\n");
++	case FO_FWUPD_BOOT_TYPE_REVERTED:
++		return sysfs_emit(buf, "reverted\n");
++	default:
++		return sysfs_emit(buf, "unknown\n");
++	}
++}
++static DEVICE_ATTR_RO(boot_type);
++
++static ssize_t target_show(struct device *dev, struct device_attribute *attr,
++			   char *buf)
++{
++	struct fo_fwupd *fw = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%s\n", fw->target);
++}
++static DEVICE_ATTR_RO(target);
++
++static struct attribute *fo_fwupd_attrs[] = {
++	&dev_attr_boot_slot.attr,
++	&dev_attr_boot_type.attr,
++	&dev_attr_firmware_version.attr,
++	&dev_attr_staged_version.attr,
++	&dev_attr_target.attr,
++	NULL
++};
++
++static umode_t fo_fwupd_attr_is_visible(struct kobject *kobj,
++					struct attribute *attr, int n)
++{
++	struct fo_fwupd *fw = dev_get_drvdata(kobj_to_dev(kobj));
++
++	if (attr == &dev_attr_target.attr && !fw->target)
++		return 0;
++
++	return attr->mode;
++}
++
++static const struct attribute_group fo_fwupd_group = {
++	.attrs = fo_fwupd_attrs,
++	.is_visible = fo_fwupd_attr_is_visible,
++};
++__ATTRIBUTE_GROUPS(fo_fwupd);
++
++/* MCU firmware build target for each board revision */
++static const struct of_device_id fo_fwupd_targets[] = {
++	{ .compatible = "flipper,one-rev-f0b0c1", .data = "f1" },
++	{ .compatible = "flipper,one-rev-f0b1c2", .data = "f2" },
++	{ /* sentinel */ }
++};
++
++/* Say how the last update went: the MCU keeps its boot type until it resets */
++static void fo_fwupd_report_boot(struct fo_fwupd *fw)
++{
++	char version[FO_FWUPD_VERSION_LEN];
++	unsigned int slot, type;
++
++	if (fo_fwupd_boot_status(fw, &slot, &type))
++		return;
++
++	switch (type) {
++	case FO_FWUPD_BOOT_TYPE_FLASH_UPDATE:
++		if (fo_fwupd_read_version(fw, FOMCU_REG_FWUPD_VERSION,
++					  FOMCU_REG_FWUPD_PATCH, version,
++					  sizeof(version)))
++			return;
++
++		dev_info(fw->dev, "MCU runs updated firmware %s from slot %c\n",
++			 version, slot);
++		break;
++	case FO_FWUPD_BOOT_TYPE_REVERTED:
++		dev_warn(fw->dev, "MCU firmware update failed to boot, slot %c runs the previous firmware\n",
++			 slot);
++		break;
++	}
++}
++
++static void fo_fwupd_unregister(void *data)
++{
++	firmware_upload_unregister(data);
++}
++
++static int fo_fwupd_probe(struct platform_device *pdev)
++{
++	struct fo_fwupd *fw;
++	int ret;
++
++	fw = devm_kzalloc(&pdev->dev, sizeof(*fw), GFP_KERNEL);
++	if (!fw)
++		return -ENOMEM;
++
++	fw->dev = &pdev->dev;
++	fw->regmap = dev_get_regmap(pdev->dev.parent, NULL);
++	if (!fw->regmap)
++		return dev_err_probe(&pdev->dev, -ENODEV,
++				     "Failed to get parent regmap\n");
++
++	ret = devm_mutex_init(&pdev->dev, &fw->lock);
++	if (ret)
++		return ret;
++
++	fw->target = of_machine_get_match_data(fo_fwupd_targets);
++	platform_set_drvdata(pdev, fw);
++
++	fo_fwupd_report_boot(fw);
++
++	fw->fwl = firmware_upload_register(THIS_MODULE, &pdev->dev,
++					   "flipper-one-mcu", &fo_fwupd_ops, fw);
++	if (IS_ERR(fw->fwl))
++		return dev_err_probe(&pdev->dev, PTR_ERR(fw->fwl),
++				     "Failed to register firmware upload\n");
++
++	return devm_add_action_or_reset(&pdev->dev, fo_fwupd_unregister,
++					fw->fwl);
++}
++
++static int fo_fwupd_suspend(struct device *dev)
++{
++	struct fo_fwupd *fw = dev_get_drvdata(dev);
++
++	guard(mutex)(&fw->lock);
++
++	/* Don't leave the MCU stranded halfway through an erase or transfer */
++	if (fw->busy) {
++		dev_warn(dev, "MCU firmware update in progress\n");
++		return -EBUSY;
++	}
++
++	/* An upload queued meanwhile must not start until resume */
++	fw->suspended = true;
++	return 0;
++}
++
++static int fo_fwupd_resume(struct device *dev)
++{
++	struct fo_fwupd *fw = dev_get_drvdata(dev);
++
++	guard(mutex)(&fw->lock);
++
++	fw->suspended = false;
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(fo_fwupd_pm_ops, fo_fwupd_suspend,
++				fo_fwupd_resume);
++
++static const struct platform_device_id fo_fwupd_id_table[] = {
++	{ "flipper-one-fw-update" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(platform, fo_fwupd_id_table);
++
++static struct platform_driver fo_fwupd_driver = {
++	.probe		= fo_fwupd_probe,
++	.driver		= {
++		.name		= "flipper-one-fw-update",
++		.pm		= pm_sleep_ptr(&fo_fwupd_pm_ops),
++		.dev_groups	= fo_fwupd_groups,
++	},
++	.id_table	= fo_fwupd_id_table,
++};
++module_platform_driver(fo_fwupd_driver);
++
++MODULE_DESCRIPTION("Flipper One MCU firmware update driver");
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/gpu/drm/tiny/Kconfig b/drivers/gpu/drm/tiny/Kconfig
+index f0e72d4b6..9872bba9b 100644
+--- a/drivers/gpu/drm/tiny/Kconfig
++++ b/drivers/gpu/drm/tiny/Kconfig
+@@ -98,6 +98,19 @@ config DRM_PIXPAPER
+ 
+ 	  If M is selected, the module will be built as pixpaper.ko.
+ 
++config TINYDRM_FLIPPER_ONE_DISPLAY
++	tristate "DRM support for Flipper One display"
++	depends on DRM && SPI
++	select DRM_GEM_DMA_HELPER
++	select DRM_KMS_HELPER
++	default y
++	help
++	  DRM Driver for the Flipper One display, which uses an onboard MCU
++	  to drive a 256x144 grayscale LCD based on a framebuffer written
++	  over SPI (full frame at a time, 6 bpp padded to 8 bpp at 258x144).
++
++	  If M is selected the module will be called flipper_one_display.
++
+ config TINYDRM_HX8357D
+ 	tristate "DRM support for HX8357D display panels"
+ 	depends on DRM && SPI
+diff --git a/drivers/gpu/drm/tiny/Makefile b/drivers/gpu/drm/tiny/Makefile
+index 48d30bf61..949f98f80 100644
+--- a/drivers/gpu/drm/tiny/Makefile
++++ b/drivers/gpu/drm/tiny/Makefile
+@@ -15,3 +15,5 @@ obj-$(CONFIG_TINYDRM_ILI9486)		+= ili9486.o
+ obj-$(CONFIG_TINYDRM_MI0283QT)		+= mi0283qt.o
+ obj-$(CONFIG_TINYDRM_REPAPER)		+= repaper.o
+ obj-$(CONFIG_TINYDRM_SHARP_MEMORY)	+= sharp-memory.o
++
++obj-$(CONFIG_TINYDRM_FLIPPER_ONE_DISPLAY)	+= flipper-one-display.o
+\ No newline at end of file
+diff --git a/drivers/gpu/drm/tiny/flipper-one-display.c b/drivers/gpu/drm/tiny/flipper-one-display.c
+new file mode 100644
+index 000000000..60c05a60c
+--- /dev/null
++++ b/drivers/gpu/drm/tiny/flipper-one-display.c
+@@ -0,0 +1,434 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * SPI protocol driver for the Flipper One display
++ */
++
++#include <drm/drm_atomic.h>
++#include <drm/drm_atomic_helper.h>
++#include <drm/drm_connector.h>
++#include <drm/drm_damage_helper.h>
++#include <drm/drm_drv.h>
++#include <drm/drm_fb_dma_helper.h>
++#include <drm/drm_format_helper.h>
++#include <drm/drm_framebuffer.h>
++#include <drm/drm_gem_atomic_helper.h>
++#include <drm/drm_gem_dma_helper.h>
++#include <drm/drm_gem_framebuffer_helper.h>
++#include <drm/drm_managed.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_probe_helper.h>
++#include <drm/drm_rect.h>
++#include <linux/cleanup.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/interrupt.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/spi/spi.h>
++
++struct fo_device {
++	struct drm_device drm;
++	struct spi_device *spi;
++
++	const struct drm_display_mode *mode;
++
++	struct drm_crtc crtc;
++	struct drm_plane plane;
++	struct drm_encoder encoder;
++	struct drm_connector connector;
++
++	struct gpio_desc *active_gpio;
++
++	/* Serialises frame transfers and protects the members below */
++	struct mutex lock;
++	u32 pitch;
++	u32 tx_buffer_size;
++	u8 *tx_buffer;
++	/* tx_buffer holds the frame on screen, which may be sent again */
++	bool frame_valid;
++};
++
++static inline struct fo_device *drm_to_fo_device(struct drm_device *drm)
++{
++	return container_of(drm, struct fo_device, drm);
++}
++
++DEFINE_DRM_GEM_DMA_FOPS(fo_fops);
++
++static const struct drm_driver fo_drm_driver = {
++	.driver_features	= DRIVER_GEM | DRIVER_MODESET | DRIVER_ATOMIC,
++	.fops			= &fo_fops,
++	DRM_GEM_DMA_DRIVER_OPS_VMAP,
++	.name			= "flipper_one_display",
++	.desc			= "Flipper One LCD screen",
++	.major			= 1,
++	.minor			= 0,
++};
++
++static void fo_set_tx_buffer_data(struct fo_device *fo,
++				       struct drm_plane_state *plane_state)
++{
++	struct drm_shadow_plane_state *s_plane_state = to_drm_shadow_plane_state(plane_state);
++	struct drm_framebuffer *fb = plane_state->fb;
++	struct drm_rect clip;
++	struct iosys_map *src = s_plane_state->data;
++	struct iosys_map dst;
++
++	if (drm_gem_fb_begin_cpu_access(fb, DMA_FROM_DEVICE))
++		return;
++
++	clip.x1 = 0;
++	clip.x2 = fb->width;
++	clip.y1 = 0;
++	clip.y2 = fb->height;
++
++	iosys_map_set_vaddr(&dst, fo->tx_buffer);
++	if (fb->format->format == DRM_FORMAT_Y8)
++		drm_fb_memcpy(&dst, &fo->pitch, src, fb, &clip);
++	else
++		drm_fb_xrgb8888_to_gray8(&dst, &fo->pitch, src, fb, &clip, &s_plane_state->fmtcnv_state);
++
++	drm_gem_fb_end_cpu_access(fb, DMA_FROM_DEVICE);
++}
++
++static int fo_plane_atomic_check(struct drm_plane *plane, struct drm_atomic_commit *state)
++{
++	struct drm_plane_state *plane_state = drm_atomic_get_new_plane_state(state, plane);
++	struct fo_device *fo;
++	struct drm_crtc_state *crtc_state;
++
++	fo = container_of(plane, struct fo_device, plane);
++	crtc_state = drm_atomic_get_new_crtc_state(state, &fo->crtc);
++
++	return drm_atomic_helper_check_plane_state(plane_state, crtc_state,
++						   DRM_PLANE_NO_SCALING,
++						   DRM_PLANE_NO_SCALING,
++						   false, false);
++}
++
++/* The MCU takes everything sent while "active" is asserted as one frame */
++static void fo_send_frame(struct fo_device *fo)
++{
++	int ret;
++
++	lockdep_assert_held(&fo->lock);
++
++	if (fo->active_gpio)
++		gpiod_set_value(fo->active_gpio, 1);
++
++	ret = spi_write(fo->spi, fo->tx_buffer, fo->tx_buffer_size);
++
++	if (fo->active_gpio)
++		gpiod_set_value(fo->active_gpio, 0);
++
++	fo->frame_valid = !ret;
++}
++
++static void fo_plane_atomic_update(struct drm_plane *plane, struct drm_atomic_commit *state)
++{
++	struct fo_device *fo = container_of(plane, struct fo_device, plane);
++	struct drm_plane_state *plane_state = plane->state;
++
++	if (!fo->crtc.state->active)
++		return;
++
++	guard(mutex)(&fo->lock);
++
++	/* Populate the transmit buffer with frame data */
++	fo_set_tx_buffer_data(fo, plane_state);
++
++	fo_send_frame(fo);
++}
++
++static const struct drm_plane_helper_funcs fo_plane_helper_funcs = {
++	.prepare_fb = drm_gem_plane_helper_prepare_fb,
++	.atomic_check = fo_plane_atomic_check,
++	.atomic_update = fo_plane_atomic_update,
++	DRM_GEM_SHADOW_PLANE_HELPER_FUNCS,
++};
++
++static bool fo_format_mod_supported(struct drm_plane *plane, u32 format, u64 modifier)
++{
++	return modifier == DRM_FORMAT_MOD_LINEAR;
++}
++
++static const struct drm_plane_funcs fo_plane_funcs = {
++	.update_plane = drm_atomic_helper_update_plane,
++	.disable_plane = drm_atomic_helper_disable_plane,
++	.destroy = drm_plane_cleanup,
++	DRM_GEM_SHADOW_PLANE_FUNCS,
++	.format_mod_supported = fo_format_mod_supported,
++};
++
++static enum drm_mode_status fo_crtc_mode_valid(struct drm_crtc *crtc,
++					       const struct drm_display_mode *mode)
++{
++	struct fo_device *fo = drm_to_fo_device(crtc->dev);
++
++	return drm_crtc_helper_mode_valid_fixed(crtc, mode, fo->mode);
++}
++
++static int fo_crtc_check(struct drm_crtc *crtc, struct drm_atomic_commit *state)
++{
++	struct drm_crtc_state *crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
++	int ret;
++
++	if (!crtc_state->enable)
++		goto out;
++
++	ret = drm_atomic_helper_check_crtc_primary_plane(crtc_state);
++	if (ret)
++		return ret;
++
++out:
++	return drm_atomic_add_affected_planes(state, crtc);
++}
++
++static void fo_crtc_atomic_disable(struct drm_crtc *crtc,
++				   struct drm_atomic_commit *state)
++{
++	struct fo_device *fo = drm_to_fo_device(crtc->dev);
++
++	guard(mutex)(&fo->lock);
++
++	/* Whatever the MCU asks for from now on, there is nothing to show */
++	fo->frame_valid = false;
++}
++
++static const struct drm_crtc_helper_funcs fo_crtc_helper_funcs = {
++	.mode_valid = fo_crtc_mode_valid,
++	.atomic_check = fo_crtc_check,
++	.atomic_disable = fo_crtc_atomic_disable,
++};
++
++/*
++ * The MCU shows the image again, for instance after it restarted or the user
++ * came back to it from an MCU screen, but no longer has a frame. Frames are
++ * only sent when they change, so send the current one again.
++ */
++static irqreturn_t fo_frame_request(int irq, void *data)
++{
++	struct fo_device *fo = data;
++	int idx;
++
++	if (!drm_dev_enter(&fo->drm, &idx))
++		return IRQ_HANDLED;
++
++	scoped_guard(mutex, &fo->lock) {
++		if (fo->frame_valid)
++			fo_send_frame(fo);
++	}
++
++	drm_dev_exit(idx);
++	return IRQ_HANDLED;
++}
++
++static const struct drm_crtc_funcs fo_crtc_funcs = {
++	.atomic_create_state = drm_atomic_helper_crtc_create_state,
++	.destroy = drm_crtc_cleanup,
++	.set_config = drm_atomic_helper_set_config,
++	.page_flip = drm_atomic_helper_page_flip,
++	.atomic_duplicate_state = drm_atomic_helper_crtc_duplicate_state,
++	.atomic_destroy_state = drm_atomic_helper_crtc_destroy_state,
++};
++
++static const struct drm_encoder_funcs fo_encoder_funcs = {
++	.destroy = drm_encoder_cleanup,
++};
++
++static int fo_connector_get_modes(struct drm_connector *connector)
++{
++	struct fo_device *fo = drm_to_fo_device(connector->dev);
++
++	return drm_connector_helper_get_modes_fixed(connector, fo->mode);
++}
++
++static const struct drm_connector_helper_funcs fo_connector_hfuncs = {
++	.get_modes = fo_connector_get_modes,
++};
++
++static const struct drm_connector_funcs fo_connector_funcs = {
++	.reset = drm_atomic_helper_connector_reset,
++	.fill_modes = drm_helper_probe_single_connector_modes,
++	.destroy = drm_connector_cleanup,
++	.atomic_duplicate_state = drm_atomic_helper_connector_duplicate_state,
++	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
++};
++
++static const struct drm_mode_config_funcs fo_mode_config_funcs = {
++	.fb_create = drm_gem_fb_create,
++	.atomic_check = drm_atomic_helper_check,
++	.atomic_commit = drm_atomic_helper_commit,
++};
++
++static const struct drm_display_mode fo_display_mode = {
++	DRM_MODE_INIT(60, 256, 144, 53, 30),
++};
++
++static const struct spi_device_id fo_ids[] = {
++	{"one-display", (kernel_ulong_t)&fo_display_mode},
++	{},
++};
++MODULE_DEVICE_TABLE(spi, fo_ids);
++
++static const struct of_device_id fo_of_match[] = {
++	{.compatible = "flipper,one-display", &fo_display_mode},
++	{},
++};
++MODULE_DEVICE_TABLE(of, fo_of_match);
++
++static const u32 fo_formats[] = {
++	DRM_FORMAT_XRGB8888,
++	DRM_FORMAT_Y8,
++};
++
++static int fo_pipe_init(struct drm_device *dev, struct fo_device *fo,
++			const u32 *formats, unsigned int format_count,
++			const u64 *format_modifiers)
++{
++	int ret;
++	struct drm_encoder *encoder = &fo->encoder;
++	struct drm_plane *plane = &fo->plane;
++	struct drm_crtc *crtc = &fo->crtc;
++	struct drm_connector *connector = &fo->connector;
++
++	drm_plane_helper_add(plane, &fo_plane_helper_funcs);
++	ret = drm_universal_plane_init(dev, plane, 0, &fo_plane_funcs,
++				       formats, format_count,
++				       format_modifiers,
++				       DRM_PLANE_TYPE_PRIMARY, NULL);
++	if (ret)
++		return ret;
++
++	drm_crtc_helper_add(crtc, &fo_crtc_helper_funcs);
++	ret = drm_crtc_init_with_planes(dev, crtc, plane, NULL,
++					&fo_crtc_funcs, NULL);
++	if (ret)
++		return ret;
++
++	encoder->possible_crtcs = drm_crtc_mask(crtc);
++	ret = drm_encoder_init(dev, encoder, &fo_encoder_funcs,
++			       DRM_MODE_ENCODER_NONE, NULL);
++	if (ret)
++		return ret;
++
++	ret = drm_connector_init(&fo->drm, &fo->connector,
++				 &fo_connector_funcs,
++				 DRM_MODE_CONNECTOR_SPI);
++	if (ret)
++		return ret;
++
++	drm_connector_helper_add(&fo->connector, &fo_connector_hfuncs);
++
++	return drm_connector_attach_encoder(connector, encoder);
++}
++
++static int fo_probe(struct spi_device *spi)
++{
++	int ret;
++	struct device *dev;
++	struct fo_device *fo;
++	struct drm_device *drm;
++
++	dev = &spi->dev;
++	spi->mode |= SPI_MODE_3;
++
++	ret = spi_setup(spi);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "Failed to setup spi device\n");
++
++	if (!dev->coherent_dma_mask) {
++		ret = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to set dma mask\n");
++	}
++
++	fo = devm_drm_dev_alloc(dev, &fo_drm_driver, struct fo_device, drm);
++	if (!fo)
++		return -ENOMEM;
++
++	spi_set_drvdata(spi, fo);
++
++	fo->spi = spi;
++	drm = &fo->drm;
++
++	ret = devm_mutex_init(dev, &fo->lock);
++	if (ret)
++		return ret;
++
++	ret = drmm_mode_config_init(drm);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to initialize drm config\n");
++
++	fo->active_gpio = devm_gpiod_get_optional(dev, "active", GPIOD_OUT_LOW);
++	if (!fo->active_gpio)
++		dev_warn(dev, "Active gpio not defined\n");
++
++	drm->mode_config.funcs = &fo_mode_config_funcs;
++	fo->mode = spi_get_device_match_data(spi);
++	/* The controller expects 3-byte aligned input lines */
++	fo->pitch = roundup(fo->mode->hdisplay, 3);
++	fo->tx_buffer_size = (fo->pitch) * (fo->mode->vdisplay);
++
++	fo->tx_buffer = devm_kzalloc(dev, fo->tx_buffer_size, GFP_KERNEL);
++	if (!fo->tx_buffer)
++		return -ENOMEM;
++
++	drm->mode_config.min_width = fo->mode->hdisplay;
++	drm->mode_config.max_width = fo->mode->hdisplay;
++	drm->mode_config.min_height = fo->mode->vdisplay;
++	drm->mode_config.max_height = fo->mode->vdisplay;
++
++	ret = fo_pipe_init(drm, fo, fo_formats, ARRAY_SIZE(fo_formats), NULL);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to initialize display pipeline.\n");
++
++	drm_mode_config_reset(drm);
++
++	if (spi->irq > 0) {
++		ret = devm_request_threaded_irq(dev, spi->irq, NULL,
++						fo_frame_request, IRQF_ONESHOT,
++						"flipper-one-display", fo);
++		if (ret)
++			return dev_err_probe(dev, ret,
++					     "Failed to request frame request IRQ\n");
++	}
++
++	ret = drm_dev_register(drm, 0);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to register drm device.\n");
++
++	/*
++	 * No in-kernel DRM client: the MCU keeps showing the last frame it was
++	 * sent, and an fbdev client would replace it with its own blank one
++	 * whenever the last userspace client lets go of the device, such as
++	 * across a kexec.
++	 */
++
++	return 0;
++}
++
++static void fo_remove(struct spi_device *spi)
++{
++	struct fo_device *fo = spi_get_drvdata(spi);
++
++	drm_dev_unplug(&fo->drm);
++	drm_atomic_helper_shutdown(&fo->drm);
++}
++
++static struct spi_driver fo_spi_driver = {
++	.driver = {
++		.name = "flipper_one_display",
++		.of_match_table = fo_of_match,
++	},
++	.probe = fo_probe,
++	.remove = fo_remove,
++	.id_table = fo_ids,
++};
++module_spi_driver(fo_spi_driver);
++
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_DESCRIPTION("SPI Protocol driver for the Flipper One display");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/input/misc/Kconfig b/drivers/input/misc/Kconfig
+index 169768e3d..8e05a9a49 100644
+--- a/drivers/input/misc/Kconfig
++++ b/drivers/input/misc/Kconfig
+@@ -178,6 +178,18 @@ config INPUT_E3X0_BUTTON
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called e3x0_button.
+ 
++config INPUT_FLIPPER_ONE_HAPTIC
++	tristate "Flipper One haptic feedback support"
++	depends on MFD_FLIPPER_ONE
++	help
++	  Say Y here to enable support for the haptic feedback actuator
++	  on the Flipper One networking multitool. Effects are played from
++	  the controller's built-in waveform library through the force
++	  feedback interface.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called flipper-one-haptic.
++
+ config INPUT_PCSPKR
+ 	tristate "PC Speaker support"
+ 	depends on PCSPKR_PLATFORM
+@@ -1023,4 +1035,15 @@ config INPUT_STPMIC1_ONKEY
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called stpmic1_onkey.
+ 
++config INPUT_FLIPPER_ONE
++	tristate "Flipper One input support"
++	depends on MFD_FLIPPER_ONE
++	help
++	  Say Y here to enable support for human-machine interfacing
++	  functions on the Flipper One networking multitool, including its
++	  builtin buttons and touchpad.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called flipper-one-input.
++
+ endif
+diff --git a/drivers/input/misc/Makefile b/drivers/input/misc/Makefile
+index 1339619f0..e75ad7012 100644
+--- a/drivers/input/misc/Makefile
++++ b/drivers/input/misc/Makefile
+@@ -37,6 +37,8 @@ obj-$(CONFIG_INPUT_DA9052_ONKEY)	+= da9052_onkey.o
+ obj-$(CONFIG_INPUT_DA9055_ONKEY)	+= da9055_onkey.o
+ obj-$(CONFIG_INPUT_DA9063_ONKEY)	+= da9063_onkey.o
+ obj-$(CONFIG_INPUT_E3X0_BUTTON)		+= e3x0-button.o
++obj-$(CONFIG_INPUT_FLIPPER_ONE)		+= flipper-one-input.o
++obj-$(CONFIG_INPUT_FLIPPER_ONE_HAPTIC)	+= flipper-one-haptic.o
+ obj-$(CONFIG_INPUT_DRV260X_HAPTICS)	+= drv260x.o
+ obj-$(CONFIG_INPUT_DRV2665_HAPTICS)	+= drv2665.o
+ obj-$(CONFIG_INPUT_DRV2667_HAPTICS)	+= drv2667.o
+diff --git a/drivers/input/misc/flipper-one-haptic.c b/drivers/input/misc/flipper-one-haptic.c
+new file mode 100644
+index 000000000..12cd6e60a
+--- /dev/null
++++ b/drivers/input/misc/flipper-one-haptic.c
+@@ -0,0 +1,160 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * Flipper One haptic feedback driver
++ */
++
++#include <linux/bitfield.h>
++#include <linux/input.h>
++#include <linux/minmax.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++#include <linux/uaccess.h>
++#include <linux/workqueue.h>
++
++#include <linux/mfd/flipper-one-mcu.h>
++
++/* Highest effect index in the controller's built-in waveform library */
++#define FO_HAPTIC_EFFECT_MAX	123
++
++/* Number of effects userspace may keep uploaded at once */
++#define FO_HAPTIC_MAX_EFFECTS	16
++
++struct fo_haptic {
++	struct fomcu_device *fomcu;
++	struct device *dev;
++	struct work_struct play_work;
++	u16 effect_val[FO_HAPTIC_MAX_EFFECTS];
++	u16 play_val;
++};
++
++static void fo_haptic_play_work(struct work_struct *work)
++{
++	struct fo_haptic *haptic = container_of(work, struct fo_haptic,
++						play_work);
++	int err;
++
++	err = regmap_write(haptic->fomcu->regmap, FOMCU_REG_HAPTIC,
++			   READ_ONCE(haptic->play_val));
++	if (err)
++		dev_err(haptic->dev, "Failed to write haptic register: %d\n",
++			err);
++}
++
++static int fo_haptic_upload(struct input_dev *idev, struct ff_effect *effect,
++			    struct ff_effect *old)
++{
++	struct fo_haptic *haptic = input_get_drvdata(idev);
++	unsigned int duration;
++	s16 id;
++
++	if (effect->type != FF_PERIODIC ||
++	    effect->u.periodic.waveform != FF_CUSTOM)
++		return -EINVAL;
++
++	/* custom_data holds a single s16: the library effect index */
++	if (effect->u.periodic.custom_len != 1)
++		return -EINVAL;
++
++	if (copy_from_user(&id, effect->u.periodic.custom_data, sizeof(id)))
++		return -EFAULT;
++
++	if (id < 0 || id > FO_HAPTIC_EFFECT_MAX)
++		return -EINVAL;
++
++	/*
++	 * Durations 0 and 1 are reserved to mean "play the full
++	 * library waveform", other values are in milliseconds
++	 */
++	duration = min_t(unsigned int, effect->replay.length,
++			 FIELD_MAX(FOMCU_HAPTIC_DURATION));
++
++	haptic->effect_val[effect->id] = FOMCU_HAPTIC_PLAY |
++		FIELD_PREP(FOMCU_HAPTIC_EFFECT, id) |
++		FIELD_PREP(FOMCU_HAPTIC_DURATION, duration);
++
++	return 0;
++}
++
++static int fo_haptic_playback(struct input_dev *idev, int effect_id, int value)
++{
++	struct fo_haptic *haptic = input_get_drvdata(idev);
++
++	WRITE_ONCE(haptic->play_val,
++		   value ? haptic->effect_val[effect_id] : 0);
++	schedule_work(&haptic->play_work);
++
++	return 0;
++}
++
++static void fo_haptic_close(struct input_dev *idev)
++{
++	struct fo_haptic *haptic = input_get_drvdata(idev);
++
++	cancel_work_sync(&haptic->play_work);
++	regmap_write(haptic->fomcu->regmap, FOMCU_REG_HAPTIC, 0);
++}
++
++static int fo_haptic_probe(struct platform_device *pdev)
++{
++	struct fomcu_device *fomcu = dev_get_drvdata(pdev->dev.parent);
++	struct device *dev = &pdev->dev;
++	struct fo_haptic *haptic;
++	struct input_dev *idev;
++	int err;
++
++	haptic = devm_kzalloc(dev, sizeof(*haptic), GFP_KERNEL);
++	if (!haptic)
++		return -ENOMEM;
++
++	haptic->fomcu = fomcu;
++	haptic->dev = dev;
++	INIT_WORK(&haptic->play_work, fo_haptic_play_work);
++
++	idev = devm_input_allocate_device(dev);
++	if (!idev)
++		return -ENOMEM;
++
++	idev->name = "Flipper One Haptic";
++	idev->phys = "flipper-one-haptic/input0";
++	idev->id.bustype = BUS_I2C;
++	idev->close = fo_haptic_close;
++	input_set_drvdata(idev, haptic);
++
++	input_set_capability(idev, EV_FF, FF_PERIODIC);
++	input_set_capability(idev, EV_FF, FF_CUSTOM);
++
++	err = input_ff_create(idev, FO_HAPTIC_MAX_EFFECTS);
++	if (err)
++		return dev_err_probe(dev, err, "Failed to create FF device\n");
++
++	idev->ff->upload = fo_haptic_upload;
++	idev->ff->playback = fo_haptic_playback;
++
++	err = input_register_device(idev);
++	if (err)
++		return dev_err_probe(dev, err,
++				     "Failed to register input device\n");
++
++	return 0;
++}
++
++static const struct platform_device_id fo_haptic_id_table[] = {
++	{ "flipper-one-haptic", },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, fo_haptic_id_table);
++
++static struct platform_driver fo_haptic_driver = {
++	.driver = {
++		.name = "flipper-one-haptic",
++	},
++	.probe = fo_haptic_probe,
++	.id_table = fo_haptic_id_table,
++};
++module_platform_driver(fo_haptic_driver);
++
++MODULE_DESCRIPTION("Flipper One haptic feedback driver");
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/input/misc/flipper-one-input.c b/drivers/input/misc/flipper-one-input.c
+new file mode 100644
+index 000000000..9b6c0092c
+--- /dev/null
++++ b/drivers/input/misc/flipper-one-input.c
+@@ -0,0 +1,253 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * Flipper One builtin buttons and touchpad driver
++ */
++
++#include <linux/array_size.h>
++#include <linux/bitops.h>
++#include <linux/bits.h>
++#include <linux/device.h>
++#include <linux/errno.h>
++#include <linux/input-event-codes.h>
++#include <linux/input.h>
++#include <linux/interrupt.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/pm_wakeup.h>
++#include <linux/regmap.h>
++#include <linux/types.h>
++
++#include <linux/mfd/flipper-one-mcu.h>
++
++#define FO_BTN_VIEW		BIT(0)
++#define FO_BTN_ESCAPE		BIT(1)
++#define FO_BTN_POWER		BIT(2)
++#define FO_BTN_EDIT		BIT(3)
++#define FO_BTN_RUN		BIT(4)
++#define FO_BTN_APPSELECT	BIT(5)
++#define FO_BTN_BACK		BIT(6)
++#define FO_BTN_DOWN		BIT(7)
++#define FO_BTN_RIGHT		BIT(8)
++#define FO_BTN_CENTER		BIT(9)
++#define FO_BTN_LEFT		BIT(10)
++#define FO_BTN_UP		BIT(11)
++#define FO_BTN_PTT		BIT(12)
++
++#define FO_SWBTN_POWER		BIT(0)
++
++static irqreturn_t fo_input_btn_handler(int irq, void *data)
++{
++	struct input_dev *idev = data;
++	struct regmap *regmap = input_get_drvdata(idev);
++	struct device *parent = idev->dev.parent;
++	unsigned int reg;
++	int err;
++
++	err = regmap_read(regmap, FOMCU_REG_INPUT_BTNS, &reg);
++	if (err) {
++		dev_err(parent, "Failed to read button states: %d\n", err);
++		return IRQ_NONE;
++	}
++
++	input_report_key(idev, KEY_ENTER, FO_BTN_CENTER & reg);
++	input_report_key(idev, KEY_UP, FO_BTN_UP & reg);
++	input_report_key(idev, KEY_DOWN, FO_BTN_DOWN & reg);
++	input_report_key(idev, KEY_LEFT, FO_BTN_LEFT & reg);
++	input_report_key(idev, KEY_RIGHT, FO_BTN_RIGHT & reg);
++	input_report_key(idev, KEY_TAB, FO_BTN_APPSELECT & reg);
++	input_report_key(idev, KEY_BACKSPACE, FO_BTN_BACK & reg);
++	input_report_key(idev, KEY_A, FO_BTN_PTT & reg);
++	input_report_key(idev, KEY_Z, FO_BTN_ESCAPE & reg);
++	input_report_key(idev, KEY_X, FO_BTN_VIEW & reg);
++	input_report_key(idev, KEY_C, FO_BTN_POWER & reg);
++	input_report_key(idev, KEY_V, FO_BTN_EDIT & reg);
++	input_report_key(idev, KEY_B, FO_BTN_RUN & reg);
++	input_sync(idev);
++
++	return IRQ_HANDLED;
++}
++
++static void fo_input_setup_btn(struct input_dev *idev)
++{
++	input_set_capability(idev, EV_KEY, KEY_ENTER);		/* D-pad center */
++	input_set_capability(idev, EV_KEY, KEY_UP);		/* D-pad up */
++	input_set_capability(idev, EV_KEY, KEY_DOWN);		/* D-pad down */
++	input_set_capability(idev, EV_KEY, KEY_LEFT);		/* D-pad left */
++	input_set_capability(idev, EV_KEY, KEY_RIGHT);		/* D-pad right */
++	input_set_capability(idev, EV_KEY, KEY_TAB);		/* App switcher */
++	input_set_capability(idev, EV_KEY, KEY_BACKSPACE);	/* Back */
++	input_set_capability(idev, EV_KEY, KEY_A);		/* PTT */
++	input_set_capability(idev, EV_KEY, KEY_Z);		/* Escape */
++	input_set_capability(idev, EV_KEY, KEY_X);		/* View */
++	input_set_capability(idev, EV_KEY, KEY_C);		/* Power */
++	input_set_capability(idev, EV_KEY, KEY_V);		/* Edit */
++	input_set_capability(idev, EV_KEY, KEY_B);		/* Run */
++}
++
++static irqreturn_t fo_input_touch_handler(int irq, void *data)
++{
++	struct input_dev *idev = data;
++	struct regmap *regmap = input_get_drvdata(idev);
++	struct device *parent = idev->dev.parent;
++	u16 buf[3];
++	int err;
++
++	err = regmap_bulk_read(regmap, FOMCU_REG_INPUT_TOUCH_X, &buf, ARRAY_SIZE(buf));
++	if (err) {
++		dev_err(parent, "Failed to read touch inputs: %d\n", err);
++		return IRQ_NONE;
++	}
++
++	input_report_key(idev, BTN_TOUCH, !!buf[2]);
++	input_report_key(idev, BTN_TOOL_FINGER, !!buf[2]);
++	input_report_abs(idev, ABS_X, buf[0]);
++	input_report_abs(idev, ABS_Y, buf[1]);
++	input_report_abs(idev, ABS_PRESSURE, buf[2]);
++	input_sync(idev);
++
++	return IRQ_HANDLED;
++}
++
++static void fo_input_setup_touch(struct input_dev *idev)
++{
++	input_set_capability(idev, EV_KEY, BTN_TOUCH);
++	input_set_capability(idev, EV_KEY, BTN_TOOL_FINGER);
++	input_set_abs_params(idev, ABS_X, 0, 1024, 0, 0);
++	input_set_abs_params(idev, ABS_Y, 0, 800, 0, 0);
++	input_set_abs_params(idev, ABS_PRESSURE, 0, 12288, 0, 0);
++	__set_bit(INPUT_PROP_POINTER, idev->propbit);
++}
++
++static irqreturn_t fo_input_swbtn_handler(int irq, void *data)
++{
++	struct input_dev *idev = data;
++	struct regmap *regmap = input_get_drvdata(idev);
++	struct device *parent = idev->dev.parent;
++	unsigned int reg;
++	int err;
++
++	err = regmap_read(regmap, FOMCU_REG_INPUT_SWBTNS, &reg);
++	if (err) {
++		dev_err(parent, "Failed to read SW button states: %d\n", err);
++		return IRQ_NONE;
++	}
++
++	input_report_key(idev, KEY_POWER, FO_SWBTN_POWER & reg);
++	input_sync(idev);
++
++	return IRQ_HANDLED;
++}
++
++static void fo_input_setup_swbtn(struct input_dev *idev)
++{
++	input_set_capability(idev, EV_KEY, KEY_POWER);
++}
++
++struct fo_input_config {
++	const char *name;
++	const char *phys;
++	const char *irq_name;
++	irqreturn_t (*handler)(int irq, void *data);
++	void (*setup)(struct input_dev *idev);
++};
++
++static const struct fo_input_config fo_input_configs[] = {
++	{
++		.name = "Flipper One Buttons",
++		.phys = "flipper-one-input/input0",
++		.irq_name = "flipper-one-input-btn",
++		.handler = fo_input_btn_handler,
++		.setup = fo_input_setup_btn,
++	},
++	{
++		.name = "Flipper One Touchpad",
++		.phys = "flipper-one-input/input1",
++		.irq_name = "flipper-one-input-touch",
++		.handler = fo_input_touch_handler,
++		.setup = fo_input_setup_touch,
++	},
++	{
++		.name = "Flipper One Software Buttons",
++		.phys = "flipper-one-input/input2",
++		.irq_name = "flipper-one-input-swbtn",
++		.handler = fo_input_swbtn_handler,
++		.setup = fo_input_setup_swbtn,
++	},
++};
++
++static int fo_input_probe(struct platform_device *pdev)
++{
++	struct fomcu_device *fomcu = dev_get_drvdata(pdev->dev.parent);
++	struct device *dev = &pdev->dev;
++	int irq, err, i;
++
++	err = devm_device_init_wakeup(dev);
++	if (err)
++		return dev_err_probe(dev, err, "Failed to init wakeup\n");
++
++	for (i = 0; i < ARRAY_SIZE(fo_input_configs); i++) {
++		const struct fo_input_config *cfg = &fo_input_configs[i];
++		struct input_dev *idev;
++
++		idev = devm_input_allocate_device(dev);
++		if (!idev)
++			return dev_err_probe(dev, -ENOMEM,
++					     "Failed to allocate %s input device\n",
++					     cfg->name);
++
++		idev->name = cfg->name;
++		idev->phys = cfg->phys;
++		idev->id.bustype = BUS_I2C;
++		input_set_drvdata(idev, fomcu->regmap);
++		cfg->setup(idev);
++
++		irq = platform_get_irq_byname(pdev, cfg->irq_name);
++		if (irq < 0)
++			return dev_err_probe(dev, irq, "Failed to get IRQ %s\n",
++					     cfg->irq_name);
++
++		err = devm_request_threaded_irq(dev, irq, NULL, cfg->handler,
++						IRQF_ONESHOT | IRQF_NO_SUSPEND,
++						cfg->irq_name, idev);
++		if (err)
++			return dev_err_probe(dev, err, "Failed to request IRQ %s\n",
++					     cfg->irq_name);
++
++		err = input_register_device(idev);
++		if (err)
++			return dev_err_probe(dev, err,
++					     "Failed to register %s input device\n",
++					     cfg->name);
++
++		/*
++		 * Report what is already pressed or plugged in: the MCU only
++		 * interrupts on changes. The handler reads the whole state, so
++		 * running it once also covers an interrupt taken before the
++		 * device was registered.
++		 */
++		cfg->handler(irq, idev);
++	}
++
++	return 0;
++}
++
++static const struct platform_device_id fo_input_id_table[] = {
++	{ "flipper-one-input", },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, fo_input_id_table);
++
++static struct platform_driver fo_input_driver = {
++	.driver = {
++		.name = "flipper-one-input",
++	},
++	.probe = fo_input_probe,
++	.id_table = fo_input_id_table,
++};
++module_platform_driver(fo_input_driver);
++
++MODULE_DESCRIPTION("Flipper One buttons and touchpad driver");
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/leds/rgb/Kconfig b/drivers/leds/rgb/Kconfig
+index 6e9ab5f60..e895adc7e 100644
+--- a/drivers/leds/rgb/Kconfig
++++ b/drivers/leds/rgb/Kconfig
+@@ -14,6 +14,17 @@ config LEDS_GROUP_MULTICOLOR
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called leds-group-multicolor.
+ 
++config LEDS_FLIPPER_ONE
++	tristate "LED support for Flipper One"
++	depends on MFD_FLIPPER_ONE
++	help
++	  This option enables support for the four RGB link LEDs on the
++	  Flipper One networking multitool. Each LED is driven via a packed
++	  RGB565 value written to the Flipper One MCU over I2C.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called leds-flipper-one.
++
+ config LEDS_KTD202X
+ 	tristate "LED support for KTD202x Chips"
+ 	depends on I2C
+diff --git a/drivers/leds/rgb/Makefile b/drivers/leds/rgb/Makefile
+index cc0f2df66..6639695a6 100644
+--- a/drivers/leds/rgb/Makefile
++++ b/drivers/leds/rgb/Makefile
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0
+ 
+ obj-$(CONFIG_LEDS_GROUP_MULTICOLOR)	+= leds-group-multicolor.o
++obj-$(CONFIG_LEDS_FLIPPER_ONE)		+= leds-flipper-one.o
+ obj-$(CONFIG_LEDS_KTD202X)		+= leds-ktd202x.o
+ obj-$(CONFIG_LEDS_LP5812)		+= leds-lp5812.o
+ obj-$(CONFIG_LEDS_LP5860_CORE)		+= leds-lp5860-core.o
+diff --git a/drivers/leds/rgb/leds-flipper-one.c b/drivers/leds/rgb/leds-flipper-one.c
+new file mode 100644
+index 000000000..ead977fe6
+--- /dev/null
++++ b/drivers/leds/rgb/leds-flipper-one.c
+@@ -0,0 +1,200 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * Flipper One LED driver
++ */
++
++#include <linux/led-class-multicolor.h>
++#include <linux/leds.h>
++#include <linux/mfd/flipper-one-mcu.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++
++#define FOLED_NUM_LEDS		4
++#define FOLED_NUM_COLORS	3
++
++/* RGB565 component shifts and max values */
++#define FOLED_R_SHIFT		11
++#define FOLED_G_SHIFT		5
++#define FOLED_B_SHIFT		0
++#define FOLED_R_MAX		31
++#define FOLED_G_MAX		63
++#define FOLED_B_MAX		31
++
++struct foled_device;
++
++struct foled_led {
++	struct foled_device *foled;
++	struct led_classdev_mc mc_cdev;
++	struct mc_subled subleds[FOLED_NUM_COLORS];
++	unsigned int reg;
++};
++
++struct foled_device {
++	struct regmap *regmap;
++	struct foled_led leds[FOLED_NUM_LEDS];
++};
++
++static const unsigned int foled_regs[FOLED_NUM_LEDS] = {
++	FOMCU_REG_LEDS_COLOR_LINK1,
++	FOMCU_REG_LEDS_COLOR_LINK2,
++	FOMCU_REG_LEDS_COLOR_LINK3,
++	FOMCU_REG_LEDS_COLOR_LINK4,
++};
++
++static const char * const foled_led_names[FOLED_NUM_LEDS] = {
++	"flipper-one:rgb:link",
++	"flipper-one:rgb:wifi",
++	"flipper-one:rgb:eth1",
++	"flipper-one:rgb:eth0",
++};
++
++static int foled_brightness_set(struct led_classdev *cdev,
++				enum led_brightness brightness)
++{
++	struct led_classdev_mc *mc_cdev = lcdev_to_mccdev(cdev);
++	struct foled_led *led = container_of(mc_cdev, struct foled_led, mc_cdev);
++	u16 r, g, b, rgb565;
++
++	led_mc_calc_color_components(mc_cdev, brightness);
++
++	r = (u16)mc_cdev->subled_info[0].brightness * FOLED_R_MAX / LED_FULL;
++	g = (u16)mc_cdev->subled_info[1].brightness * FOLED_G_MAX / LED_FULL;
++	b = (u16)mc_cdev->subled_info[2].brightness * FOLED_B_MAX / LED_FULL;
++
++	rgb565 = (r << FOLED_R_SHIFT) | (g << FOLED_G_SHIFT) | (b << FOLED_B_SHIFT);
++
++	return regmap_write(led->foled->regmap, led->reg, rgb565);
++}
++
++/*
++ * On top of the per-LED colours, the MCU scales each LED group by a group
++ * brightness (0 is off, 255 is full). The MCU keeps it in flash, and it can
++ * also be changed from the MCU menu, so it is always read back from the MCU.
++ * It is exposed on the controller device rather than on an individual LED, as
++ * one setting covers several LEDs, some of which Linux does not drive at all.
++ */
++static ssize_t foled_group_brightness_show(struct device *dev, char *buf,
++					   unsigned int reg)
++{
++	struct foled_device *foled = dev_get_drvdata(dev);
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(foled->regmap, reg, &val);
++	if (ret)
++		return ret;
++
++	return sysfs_emit(buf, "%u\n", val);
++}
++
++static ssize_t foled_group_brightness_store(struct device *dev,
++					    const char *buf, size_t count,
++					    unsigned int reg)
++{
++	struct foled_device *foled = dev_get_drvdata(dev);
++	u8 val;
++	int ret;
++
++	ret = kstrtou8(buf, 10, &val);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(foled->regmap, reg, val);
++
++	return ret ?: count;
++}
++
++#define FOLED_GROUP_BRIGHTNESS_ATTR(_group, _reg)			\
++static ssize_t _group##_brightness_show(struct device *dev,		\
++					struct device_attribute *attr,	\
++					char *buf)			\
++{									\
++	return foled_group_brightness_show(dev, buf, _reg);		\
++}									\
++									\
++static ssize_t _group##_brightness_store(struct device *dev,		\
++					 struct device_attribute *attr,	\
++					 const char *buf, size_t count)	\
++{									\
++	return foled_group_brightness_store(dev, buf, count, _reg);	\
++}									\
++static DEVICE_ATTR_RW(_group##_brightness)
++
++FOLED_GROUP_BRIGHTNESS_ATTR(link, FOMCU_REG_LEDS_BR_LINK);
++FOLED_GROUP_BRIGHTNESS_ATTR(power, FOMCU_REG_LEDS_BR_POWER);
++FOLED_GROUP_BRIGHTNESS_ATTR(wattmeter, FOMCU_REG_LEDS_BR_WATT);
++
++static struct attribute *foled_attrs[] = {
++	&dev_attr_link_brightness.attr,
++	&dev_attr_power_brightness.attr,
++	&dev_attr_wattmeter_brightness.attr,
++	NULL
++};
++ATTRIBUTE_GROUPS(foled);
++
++static int foled_probe(struct platform_device *pdev)
++{
++	struct foled_device *foled;
++	struct foled_led *led;
++	struct led_classdev *cdev;
++	int i, ret;
++
++	foled = devm_kzalloc(&pdev->dev, sizeof(*foled), GFP_KERNEL);
++	if (!foled)
++		return -ENOMEM;
++
++	foled->regmap = dev_get_regmap(pdev->dev.parent, NULL);
++	if (!foled->regmap)
++		return dev_err_probe(&pdev->dev, -ENODEV,
++				     "Failed to get parent regmap\n");
++
++	for (i = 0; i < FOLED_NUM_LEDS; i++) {
++		led = &foled->leds[i];
++		led->foled = foled;
++		led->reg = foled_regs[i];
++
++		led->subleds[0].color_index = LED_COLOR_ID_RED;
++		led->subleds[1].color_index = LED_COLOR_ID_GREEN;
++		led->subleds[2].color_index = LED_COLOR_ID_BLUE;
++
++		led->mc_cdev.subled_info = led->subleds;
++		led->mc_cdev.num_colors = FOLED_NUM_COLORS;
++
++		cdev = &led->mc_cdev.led_cdev;
++		cdev->name = foled_led_names[i];
++		cdev->max_brightness = LED_FULL;
++		cdev->brightness_set_blocking = foled_brightness_set;
++		cdev->flags = LED_CORE_SUSPENDRESUME;
++
++		ret = devm_led_classdev_multicolor_register(&pdev->dev,
++							    &led->mc_cdev);
++		if (ret)
++			return dev_err_probe(&pdev->dev, ret,
++					     "Failed to register LED %d\n", i + 1);
++	}
++
++	platform_set_drvdata(pdev, foled);
++	return 0;
++}
++
++static const struct platform_device_id foled_id_table[] = {
++	{ "flipper-one-leds" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(platform, foled_id_table);
++
++static struct platform_driver foled_driver = {
++	.probe		= foled_probe,
++	.driver		= {
++		.name		= "flipper-one-leds",
++		.dev_groups	= foled_groups,
++	},
++	.id_table	= foled_id_table,
++};
++module_platform_driver(foled_driver);
++
++MODULE_DESCRIPTION("Flipper One LED driver");
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/mfd/Kconfig b/drivers/mfd/Kconfig
+index 78213f35a..ac03f0455 100644
+--- a/drivers/mfd/Kconfig
++++ b/drivers/mfd/Kconfig
+@@ -553,6 +553,21 @@ config MFD_EXYNOS_LPASS
+ 	  SoCs (e.g. Exynos5433).
+ 	  Choose Y here only if you build for such Samsung SoC.
+ 
++config MFD_FLIPPER_ONE
++	tristate "Flipper One MCU support"
++	depends on I2C && OF
++	depends on ARCH_ROCKCHIP || ARCH_BCM2835 || COMPILE_TEST
++	select MFD_CORE
++	select REGMAP_I2C
++	select REGMAP_IRQ
++	help
++	  This adds support for the MCU handling human-machine interface,
++	  power controls and USB Type-C functions on the Flipper One
++	  networking multitool.
++	  This driver provides common support for accessing the device.
++	  Additional drivers must be enabled in order to use the
++	  functionality of the device.
++
+ config MFD_GATEWORKS_GSC
+ 	tristate "Gateworks System Controller"
+ 	depends on I2C && OF
+diff --git a/drivers/mfd/Makefile b/drivers/mfd/Makefile
+index 1d9a5f8a2..06b5f18c9 100644
+--- a/drivers/mfd/Makefile
++++ b/drivers/mfd/Makefile
+@@ -21,6 +21,7 @@ obj-$(CONFIG_MFD_CS42L43_I2C)	+= cs42l43-i2c.o
+ obj-$(CONFIG_MFD_CS42L43_SDW)	+= cs42l43-sdw.o
+ obj-$(CONFIG_MFD_ENE_KB3930)	+= ene-kb3930.o
+ obj-$(CONFIG_MFD_EXYNOS_LPASS)	+= exynos-lpass.o
++obj-$(CONFIG_MFD_FLIPPER_ONE)	+= flipper-one-mcu.o
+ obj-$(CONFIG_MFD_GATEWORKS_GSC)	+= gateworks-gsc.o
+ obj-$(CONFIG_MFD_MACSMC)	+= macsmc.o
+ 
+diff --git a/drivers/mfd/flipper-one-mcu.c b/drivers/mfd/flipper-one-mcu.c
+new file mode 100644
+index 000000000..85dbeaf96
+--- /dev/null
++++ b/drivers/mfd/flipper-one-mcu.c
+@@ -0,0 +1,435 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * Flipper One MCU interconnect driver
++ */
++
++#include <linux/device.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/mfd/core.h>
++#include <linux/mfd/flipper-one-mcu.h>
++#include <linux/module.h>
++#include <linux/pm.h>
++#include <linux/reboot.h>
++#include <linux/regmap.h>
++
++static const struct regmap_range fomcu_writeable_reg_ranges[] = {
++	regmap_reg_range(FOMCU_REG_CPUSTATE, FOMCU_REG_CPUSTATE),
++	regmap_reg_range(FOMCU_REG_SYSRST_MODE, FOMCU_REG_SYSRST_DELAY),
++	regmap_reg_range(FOMCU_REG_INTMSK_INPUT,
++			 FOMCU_REG_INPUT_BTNS - 1),
++	regmap_reg_range(FOMCU_REG_LEDS_BR_LINK,
++			 FOMCU_REG_LEDS_COLOR_LINK4),
++	regmap_reg_range(FOMCU_REG_HAPTIC, FOMCU_REG_HAPTIC),
++	regmap_reg_range(FOMCU_REG_UCSI_CONTROL,
++			 FOMCU_REG_UCSI_CONTROL + 6),
++	regmap_reg_range(FOMCU_REG_UCSI_MESSAGE_OUT,
++			 FOMCU_REG_UCSI_MESSAGE_OUT_END),
++	regmap_reg_range(FOMCU_REG_FWUPD_CMD, FOMCU_REG_FWUPD_CMD),
++	regmap_reg_range(FOMCU_REG_FWUPD_CRC, FOMCU_REG_FWUPD_BLOCKS),
++	regmap_reg_range(FOMCU_REG_FWUPD_DATA, FOMCU_REG_MAX),
++};
++
++static const struct regmap_access_table fomcu_writeable_regs = {
++	.yes_ranges = fomcu_writeable_reg_ranges,
++	.n_yes_ranges = ARRAY_SIZE(fomcu_writeable_reg_ranges),
++};
++
++/* Keep the regmap debugfs dump off unmapped gaps and write-only frames */
++static const struct regmap_range fomcu_unreadable_reg_ranges[] = {
++	regmap_reg_range(FOMCU_REG_UCSI_MESSAGE_OUT_END + 1,
++			 FOMCU_REG_FWUPD_STATUS - 1),
++	regmap_reg_range(FOMCU_REG_FWUPD_STAGED_PATCH + 2,
++			 FOMCU_REG_FWUPD_CRC - 1),
++	regmap_reg_range(FOMCU_REG_FWUPD_BLOCKS + 2,
++			 FOMCU_REG_FWUPD_DATA - 1),
++	regmap_reg_range(FOMCU_REG_FWUPD_DATA, FOMCU_REG_MAX),
++};
++
++static const struct regmap_access_table fomcu_readable_regs = {
++	.no_ranges = fomcu_unreadable_reg_ranges,
++	.n_no_ranges = ARRAY_SIZE(fomcu_unreadable_reg_ranges),
++};
++
++/*
++ * Settings only the host writes, which the MCU forgets when it restarts.
++ * The cache keeps them so they can be written back then. Everything else is
++ * either MCU-owned state or a command that must not be replayed. The firmware
++ * switch mode is left out too: the image it would switch to doesn't survive
++ * an MCU restart either.
++ */
++static const struct regmap_range fomcu_nonvolatile_reg_ranges[] = {
++	regmap_reg_range(FOMCU_REG_CPUSTATE, FOMCU_REG_CPUSTATE),
++	regmap_reg_range(FOMCU_REG_VERSION, FOMCU_REG_VERSION + 1),
++	regmap_reg_range(FOMCU_REG_INTMSK_INPUT, FOMCU_REG_INPUT_BTNS - 1),
++	regmap_reg_range(FOMCU_REG_LEDS_BR_LINK, FOMCU_REG_LEDS_COLOR_LINK4),
++};
++
++static const struct regmap_access_table fomcu_volatile_regs = {
++	.no_ranges = fomcu_nonvolatile_reg_ranges,
++	.n_no_ranges = ARRAY_SIZE(fomcu_nonvolatile_reg_ranges),
++};
++
++static const struct regmap_range fomcu_precious_reg_ranges[] = {
++	regmap_reg_range(FOMCU_REG_INTSTS_INPUT,
++			 FOMCU_REG_INTMSK_INPUT - 1),
++};
++
++static const struct regmap_access_table fomcu_precious_regs = {
++	.yes_ranges = fomcu_precious_reg_ranges,
++	.n_yes_ranges = ARRAY_SIZE(fomcu_precious_reg_ranges),
++};
++
++static const struct regmap_config fomcu_regmap_config = {
++	.name = "flipper-one-mcu",
++	.reg_bits = 16,
++	.reg_stride = 2,
++	.val_bits = 16,
++	.val_format_endian = REGMAP_ENDIAN_LITTLE,
++	.max_register = FOMCU_REG_MAX,
++	.wr_table = &fomcu_writeable_regs,
++	.rd_table = &fomcu_readable_regs,
++	.volatile_table = &fomcu_volatile_regs,
++	.precious_table = &fomcu_precious_regs,
++	.cache_type = REGCACHE_MAPLE,
++};
++
++#define CAT(a, b) CAT_I(a, b)
++#define CAT_I(a, b) a##b
++#define FOMCU_IRQ_REG(subsys, bit) \
++	REGMAP_IRQ_REG(CAT(FOMCU_INT_, CAT(subsys, CAT(_, bit))), \
++		       CAT(FOMCU_INTOFF_, subsys), \
++		       CAT(FOMCU_INTSTS_, CAT(subsys, CAT(_, bit))))
++
++static const struct regmap_irq fomcu_irqs[] = {
++	FOMCU_IRQ_REG(INPUT, BTN),
++	FOMCU_IRQ_REG(INPUT, TOUCH),
++	FOMCU_IRQ_REG(INPUT, HEADSET),
++	FOMCU_IRQ_REG(INPUT, SWBTN),
++	FOMCU_IRQ_REG(UCSI, EVENT),
++	FOMCU_IRQ_REG(SYSTEM, RESET),
++	FOMCU_IRQ_REG(SYSTEM, FRAME),
++};
++
++static unsigned int irq_input_offsets[] = { FOMCU_INTOFF_INPUT };
++static unsigned int irq_ucsi_offsets[] = { FOMCU_INTOFF_UCSI };
++static unsigned int irq_system_offsets[] = { FOMCU_INTOFF_SYSTEM };
++
++static const struct regmap_irq_sub_irq_map fomcu_sub_irqs[] = {
++	REGMAP_IRQ_MAIN_REG_OFFSET(irq_input_offsets),
++	REGMAP_IRQ_MAIN_REG_OFFSET(irq_ucsi_offsets),
++	REGMAP_IRQ_MAIN_REG_OFFSET(irq_system_offsets),
++};
++
++static const struct regmap_irq_chip fomcu_irq_chip = {
++	.name = "fomcu-irq",
++	.irqs = fomcu_irqs,
++	.num_irqs = ARRAY_SIZE(fomcu_irqs),
++	.main_status = FOMCU_REG_INTSTS,
++	.status_base = FOMCU_REG_INTSTS_INPUT,
++	.mask_base = FOMCU_REG_INTMSK_INPUT,
++	.sub_reg_offsets = &fomcu_sub_irqs[0],
++	.num_main_regs = 1,
++	.num_regs = ARRAY_SIZE(fomcu_sub_irqs),
++};
++
++static const struct resource fo_input_irqs[] = {
++	DEFINE_RES_IRQ_NAMED(FOMCU_INT_INPUT_BTN, "flipper-one-input-btn"),
++	DEFINE_RES_IRQ_NAMED(FOMCU_INT_INPUT_TOUCH, "flipper-one-input-touch"),
++	DEFINE_RES_IRQ_NAMED(FOMCU_INT_INPUT_SWBTN, "flipper-one-input-swbtn"),
++};
++
++static const struct resource fo_headset_irqs[] = {
++	DEFINE_RES_IRQ_NAMED(FOMCU_INT_INPUT_HEADSET, "flipper-one-headset"),
++};
++
++static const struct resource fo_ucsi_irqs[] = {
++	DEFINE_RES_IRQ_NAMED(FOMCU_INT_UCSI_EVENT, "flipper-one-ucsi"),
++};
++
++static const struct mfd_cell cells[] = {
++	MFD_CELL_NAME("flipper-one-fw-update"),
++	MFD_CELL_NAME("flipper-one-haptic"),
++	MFD_CELL_OF("flipper-one-headset", fo_headset_irqs, NULL, 0, 0,
++		    "flipper,one-headset-jack"),
++	MFD_CELL_RES("flipper-one-input", fo_input_irqs),
++	MFD_CELL_NAME("flipper-one-leds"),
++	MFD_CELL_NAME("flipper-one-power"),
++	MFD_CELL_NAME("flipper-one-regulators"),
++	MFD_CELL_NAME("flipper-one-thermal"),
++	MFD_CELL_OF("flipper-one-typec", fo_ucsi_irqs, NULL, 0, 0,
++		    "flipper,one-typec"),
++};
++
++static int fomcu_set_cpustate(struct fomcu_device *ddata,
++			      enum fomcu_cpu_states state)
++{
++	int ret;
++
++	ret = regmap_write(ddata->regmap, FOMCU_REG_CPUSTATE, state);
++	if (ret)
++		return ret;
++
++	ddata->cpustate = state;
++	return 0;
++}
++
++static const char * const fomcu_state_names[FOMCU_CPUSTATE_NUM_STATES] = {
++	[FOMCU_CPUSTATE_UNKNOWN]	= "unknown",
++	[FOMCU_CPUSTATE_BOOTLOADER]	= "bootloader",
++	[FOMCU_CPUSTATE_KERNEL_INIT]	= "kernel-init",
++	[FOMCU_CPUSTATE_ONLINE]		= "online",
++	[FOMCU_CPUSTATE_SUSPEND_REQ]	= "suspend-request",
++	[FOMCU_CPUSTATE_SUSPEND]	= "suspend",
++	[FOMCU_CPUSTATE_REBOOT_REQ]	= "reboot-request",
++	[FOMCU_CPUSTATE_POWEROFF_REQ]	= "poweroff-request",
++	[FOMCU_CPUSTATE_SHUTTING_DOWN]	= "shutting-down",
++	[FOMCU_CPUSTATE_POWERED_OFF]	= "powered-off",
++	[FOMCU_CPUSTATE_RESTARTING]	= "restarting",
++	[FOMCU_CPUSTATE_KEXEC_REQ]	= "kexec-request",
++	[FOMCU_CPUSTATE_PIVOT_REQ]	= "pivot-request",
++};
++
++/* States userspace is permitted to report through the cpustate sysfs file. */
++static const enum fomcu_cpu_states fomcu_user_writable_states[] = {
++	FOMCU_CPUSTATE_ONLINE,
++	FOMCU_CPUSTATE_SUSPEND_REQ,
++	FOMCU_CPUSTATE_REBOOT_REQ,
++	FOMCU_CPUSTATE_POWEROFF_REQ,
++	FOMCU_CPUSTATE_KEXEC_REQ,
++	FOMCU_CPUSTATE_PIVOT_REQ,
++};
++
++static ssize_t cpustate_show(struct device *dev,
++			     struct device_attribute *attr, char *buf)
++{
++	struct fomcu_device *ddata = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%s\n", fomcu_state_names[ddata->cpustate]);
++}
++
++static ssize_t cpustate_store(struct device *dev,
++			      struct device_attribute *attr,
++			      const char *buf, size_t count)
++{
++	struct fomcu_device *ddata = dev_get_drvdata(dev);
++	enum fomcu_cpu_states state;
++	int i, ret;
++
++	for (i = 0; i < ARRAY_SIZE(fomcu_user_writable_states); i++) {
++		state = fomcu_user_writable_states[i];
++		if (sysfs_streq(buf, fomcu_state_names[state]))
++			break;
++	}
++
++	if (i == ARRAY_SIZE(fomcu_user_writable_states))
++		return -EINVAL;
++
++	/*
++	 * Only ONLINE is a sticky state that resume should restore. The
++	 * *-request states are transient announcements of an imminent
++	 * transition, so they must not become the resume restore-point
++	 * (otherwise a suspend-request/suspend/resume cycle would come back
++	 * as "suspend-request" instead of "online").
++	 */
++	if (state == FOMCU_CPUSTATE_ONLINE)
++		ret = fomcu_set_cpustate(ddata, state);
++	else
++		ret = regmap_write(ddata->regmap, FOMCU_REG_CPUSTATE, state);
++
++	return ret ? : count;
++}
++static DEVICE_ATTR_RW(cpustate);
++
++static struct attribute *fomcu_attrs[] = {
++	&dev_attr_cpustate.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(fomcu);
++
++static int fomcu_reboot_notify(struct notifier_block *nb,
++			       unsigned long action, void *data)
++{
++	struct fomcu_device *ddata =
++		container_of(nb, struct fomcu_device, reboot_nb);
++
++	/*
++	 * Runs before device_shutdown() for reboot, power-off and kexec alike.
++	 * The MCU only takes note: the host is still running.
++	 */
++	regmap_write(ddata->regmap, FOMCU_REG_CPUSTATE,
++		     FOMCU_CPUSTATE_SHUTTING_DOWN);
++
++	return NOTIFY_DONE;
++}
++
++static int fomcu_power_off(struct sys_off_data *data)
++{
++	struct fomcu_device *ddata = data->cb_data;
++
++	/*
++	 * Runs after device_shutdown(), just before the machine is actually
++	 * powered off. Only reached on power-off, not on reboot, so this is
++	 * where we tell the MCU it may cut power to the PMIC. With a firmware
++	 * switch armed, it then also boots the staged MCU image.
++	 */
++	regmap_write(ddata->regmap, FOMCU_REG_CPUSTATE,
++		     FOMCU_CPUSTATE_POWERED_OFF);
++
++	return NOTIFY_DONE;
++}
++
++static int fomcu_restart(struct sys_off_data *data)
++{
++	struct fomcu_device *ddata = data->cb_data;
++
++	/*
++	 * Runs after device_shutdown(), just before the machine restarts. The
++	 * host restarts on its own, so the MCU acts on this only with a
++	 * firmware switch armed: it then cuts the host's power, boots the
++	 * staged MCU image and powers the host again from there. A kexec
++	 * doesn't get here: the next kernel runs on the same power.
++	 */
++	regmap_write(ddata->regmap, FOMCU_REG_CPUSTATE,
++		     FOMCU_CPUSTATE_RESTARTING);
++
++	return NOTIFY_DONE;
++}
++
++static irqreturn_t fomcu_reset_irq(int irq, void *data)
++{
++	struct fomcu_device *ddata = data;
++	int ret;
++
++	dev_info(&ddata->client->dev, "MCU restarted, restoring its settings\n");
++
++	regcache_mark_dirty(ddata->regmap);
++	ret = regcache_sync(ddata->regmap);
++	if (ret)
++		dev_err(&ddata->client->dev,
++			"Failed to restore MCU settings: %d\n", ret);
++
++	return IRQ_HANDLED;
++}
++
++static int fomcu_probe(struct i2c_client *client)
++{
++	struct regmap_irq_chip_data *irq_data;
++	struct fomcu_device *ddata;
++	int ret;
++
++	ddata = devm_kzalloc(&client->dev, sizeof(*ddata), GFP_KERNEL);
++	if (!ddata)
++		return -ENOMEM;
++
++	ddata->client = client;
++
++	ddata->regmap = devm_regmap_init_i2c(client, &fomcu_regmap_config);
++	if (IS_ERR(ddata->regmap)) {
++		return dev_err_probe(&client->dev, PTR_ERR(ddata->regmap),
++				     "Failed to allocate register map\n");
++	}
++
++	i2c_set_clientdata(client, ddata);
++
++	ret = devm_regmap_add_irq_chip(&client->dev, ddata->regmap,
++				       client->irq, IRQF_ONESHOT, 0,
++				       &fomcu_irq_chip, &irq_data);
++	if (ret)
++		return dev_err_probe(&client->dev, ret,
++				     "Failed to add IRQ chip\n");
++
++	ret = devm_request_threaded_irq(&client->dev,
++					regmap_irq_get_virq(irq_data,
++							    FOMCU_INT_SYSTEM_RESET),
++					NULL, fomcu_reset_irq, IRQF_ONESHOT,
++					"flipper-one-mcu-reset", ddata);
++	if (ret)
++		return dev_err_probe(&client->dev, ret,
++				     "Failed to request MCU reset IRQ\n");
++
++	ret = devm_mfd_add_devices(&client->dev, PLATFORM_DEVID_NONE,
++				   cells, ARRAY_SIZE(cells), NULL, 0,
++				   regmap_irq_get_domain(irq_data));
++	if (ret)
++		return dev_err_probe(&client->dev, ret,
++				     "Failed to register child devices\n");
++
++	ddata->reboot_nb.notifier_call = fomcu_reboot_notify;
++	ret = devm_register_reboot_notifier(&client->dev, &ddata->reboot_nb);
++	if (ret)
++		return dev_err_probe(&client->dev, ret,
++				     "Failed to register reboot notifier\n");
++
++	ret = devm_register_sys_off_handler(&client->dev,
++					    SYS_OFF_MODE_POWER_OFF_PREPARE,
++					    SYS_OFF_PRIO_DEFAULT,
++					    fomcu_power_off, ddata);
++	if (ret)
++		return dev_err_probe(&client->dev, ret,
++				     "Failed to register power-off handler\n");
++
++	ret = devm_register_sys_off_handler(&client->dev,
++					    SYS_OFF_MODE_RESTART_PREPARE,
++					    SYS_OFF_PRIO_DEFAULT,
++					    fomcu_restart, ddata);
++	if (ret)
++		return dev_err_probe(&client->dev, ret,
++				     "Failed to register restart handler\n");
++
++	/*
++	 * Signal that early kernel init has reached this driver. Userspace is
++	 * expected to move the MCU to FOMCU_CPUSTATE_ONLINE once boot completes.
++	 */
++	return fomcu_set_cpustate(ddata, FOMCU_CPUSTATE_KERNEL_INIT);
++}
++
++static int fomcu_suspend(struct device *dev)
++{
++	struct fomcu_device *ddata = dev_get_drvdata(dev);
++
++	/*
++	 * Leave ddata->cpustate untouched so that resume can restore whatever
++	 * state we were in before suspending (KERNEL_INIT if userspace had not
++	 * come up yet, ONLINE otherwise).
++	 */
++	return regmap_write(ddata->regmap, FOMCU_REG_CPUSTATE, FOMCU_CPUSTATE_SUSPEND);
++}
++
++static int fomcu_resume(struct device *dev)
++{
++	struct fomcu_device *ddata = dev_get_drvdata(dev);
++
++	return regmap_write(ddata->regmap, FOMCU_REG_CPUSTATE, ddata->cpustate);
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(fomcu_pm_ops, fomcu_suspend, fomcu_resume);
++
++static const struct i2c_device_id fomcu_i2c_ids[] = {
++	{ "flipper-one-mcu" },
++	{}
++};
++MODULE_DEVICE_TABLE(i2c, fomcu_i2c_ids);
++
++static const struct of_device_id fomcu_of_match[] = {
++	{ .compatible = "flipper,one-mcu" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, fomcu_of_match);
++
++static struct i2c_driver fomcu_driver = {
++	.driver = {
++		.name = "flipper-one-mcu",
++		.of_match_table = fomcu_of_match,
++		.pm = pm_sleep_ptr(&fomcu_pm_ops),
++		.dev_groups = fomcu_groups,
++	},
++	.probe = fomcu_probe,
++	.id_table = fomcu_i2c_ids,
++};
++module_i2c_driver(fomcu_driver);
++
++MODULE_DESCRIPTION("Flipper One MCU driver");
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/usb/typec/ucsi/Kconfig b/drivers/usb/typec/ucsi/Kconfig
+index 87dd992a4..b99207da4 100644
+--- a/drivers/usb/typec/ucsi/Kconfig
++++ b/drivers/usb/typec/ucsi/Kconfig
+@@ -104,4 +104,15 @@ config UCSI_HUAWEI_GAOKUN
+ 	  To compile the driver as a module, choose M here: the module will be
+ 	  called ucsi_huawei_gaokun.
+ 
++config UCSI_FLIPPER_ONE
++	tristate "UCSI Interface Driver for Flipper One MCU"
++	depends on MFD_FLIPPER_ONE
++	help
++	  This driver enables UCSI support for the Type-C controller exposed
++	  by the Flipper One MCU, which presents the UCSI data structure as a
++	  register block in the shared MCU I2C register map.
++
++	  To compile the driver as a module, choose M here: the module will be
++	  called ucsi_flipper_one.
++
+ endif
+diff --git a/drivers/usb/typec/ucsi/Makefile b/drivers/usb/typec/ucsi/Makefile
+index c7e38bf01..34f582036 100644
+--- a/drivers/usb/typec/ucsi/Makefile
++++ b/drivers/usb/typec/ucsi/Makefile
+@@ -28,3 +28,4 @@ obj-$(CONFIG_UCSI_PMIC_GLINK)		+= ucsi_glink.o
+ obj-$(CONFIG_CROS_EC_UCSI)		+= cros_ec_ucsi.o
+ obj-$(CONFIG_UCSI_LENOVO_YOGA_C630)	+= ucsi_yoga_c630.o
+ obj-$(CONFIG_UCSI_HUAWEI_GAOKUN)	+= ucsi_huawei_gaokun.o
++obj-$(CONFIG_UCSI_FLIPPER_ONE)		+= ucsi_flipper_one.o
+diff --git a/drivers/usb/typec/ucsi/ucsi_flipper_one.c b/drivers/usb/typec/ucsi/ucsi_flipper_one.c
+new file mode 100644
+index 000000000..a11d0e679
+--- /dev/null
++++ b/drivers/usb/typec/ucsi/ucsi_flipper_one.c
+@@ -0,0 +1,175 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * UCSI driver for the Flipper One MCU Type-C controller
++ */
++
++#include <linux/interrupt.h>
++#include <linux/mfd/flipper-one-mcu.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++#include <linux/unaligned.h>
++
++#include "ucsi.h"
++
++struct flipper_one_ucsi {
++	struct device *dev;
++	struct regmap *regmap;
++	struct ucsi *ucsi;
++	int irq;
++};
++
++/*
++ * Read @len bytes from the UCSI register at MCU address @reg.
++ *
++ * regmap_raw_read() only accepts lengths that are a multiple of the register
++ * width, but UCSI messages can have odd lengths, so round @len up into a bounce
++ * buffer (the largest possible read is one message window)
++ */
++static int flipper_one_ucsi_read(struct ucsi *ucsi, unsigned int reg,
++				 void *val, size_t len)
++{
++	struct flipper_one_ucsi *fo = ucsi_get_drvdata(ucsi);
++	u8 buf[FOMCU_UCSI_MESSAGE_LEN];
++	size_t aligned = round_up(len, regmap_get_val_bytes(fo->regmap));
++	int ret;
++
++	if (aligned > sizeof(buf))
++		return -EINVAL;
++
++	ret = regmap_raw_read(fo->regmap, reg, buf, aligned);
++	if (ret)
++		return ret;
++
++	memcpy(val, buf, len);
++	return 0;
++}
++
++static int flipper_one_ucsi_read_version(struct ucsi *ucsi, u16 *version)
++{
++	return flipper_one_ucsi_read(ucsi, FOMCU_REG_UCSI_VERSION, version,
++				     sizeof(*version));
++}
++
++static int flipper_one_ucsi_read_cci(struct ucsi *ucsi, u32 *cci)
++{
++	return flipper_one_ucsi_read(ucsi, FOMCU_REG_UCSI_CCI, cci,
++				     sizeof(*cci));
++}
++
++static int flipper_one_ucsi_read_message_in(struct ucsi *ucsi, void *val,
++					    size_t len)
++{
++	return flipper_one_ucsi_read(ucsi, FOMCU_REG_UCSI_MESSAGE_IN, val, len);
++}
++
++static int flipper_one_ucsi_async_control(struct ucsi *ucsi, u64 command)
++{
++	struct flipper_one_ucsi *fo = ucsi_get_drvdata(ucsi);
++
++	return regmap_raw_write(fo->regmap, FOMCU_REG_UCSI_CONTROL,
++				&command, sizeof(command));
++}
++
++static const struct ucsi_operations flipper_one_ucsi_ops = {
++	.read_version = flipper_one_ucsi_read_version,
++	.read_cci = flipper_one_ucsi_read_cci,
++	.poll_cci = flipper_one_ucsi_read_cci,
++	.read_message_in = flipper_one_ucsi_read_message_in,
++	.sync_control = ucsi_sync_control_common,
++	.async_control = flipper_one_ucsi_async_control,
++};
++
++static irqreturn_t flipper_one_ucsi_irq(int irq, void *data)
++{
++	struct flipper_one_ucsi *fo = data;
++	u32 cci;
++	int ret;
++
++	ret = flipper_one_ucsi_read_cci(fo->ucsi, &cci);
++	if (ret)
++		return IRQ_NONE;
++
++	ucsi_notify_common(fo->ucsi, cci);
++
++	return IRQ_HANDLED;
++}
++
++static int flipper_one_ucsi_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct flipper_one_ucsi *fo;
++	int ret;
++
++	fo = devm_kzalloc(dev, sizeof(*fo), GFP_KERNEL);
++	if (!fo)
++		return -ENOMEM;
++
++	fo->dev = dev;
++
++	fo->regmap = dev_get_regmap(dev->parent, NULL);
++	if (!fo->regmap)
++		return dev_err_probe(dev, -ENODEV, "Failed to get MCU regmap\n");
++
++	fo->irq = platform_get_irq(pdev, 0);
++	if (fo->irq < 0)
++		return fo->irq;
++
++	fo->ucsi = ucsi_create(dev, &flipper_one_ucsi_ops);
++	if (IS_ERR(fo->ucsi))
++		return PTR_ERR(fo->ucsi);
++
++	ucsi_set_drvdata(fo->ucsi, fo);
++	platform_set_drvdata(pdev, fo);
++
++	ret = request_threaded_irq(fo->irq, NULL, flipper_one_ucsi_irq,
++				   IRQF_ONESHOT, dev_name(dev), fo);
++	if (ret) {
++		dev_err_probe(dev, ret, "Failed to request IRQ\n");
++		goto err_destroy;
++	}
++
++	ret = ucsi_register(fo->ucsi);
++	if (ret) {
++		dev_err_probe(dev, ret, "Failed to register UCSI\n");
++		goto err_free_irq;
++	}
++
++	return 0;
++
++err_free_irq:
++	free_irq(fo->irq, fo);
++err_destroy:
++	ucsi_destroy(fo->ucsi);
++	return ret;
++}
++
++static void flipper_one_ucsi_remove(struct platform_device *pdev)
++{
++	struct flipper_one_ucsi *fo = platform_get_drvdata(pdev);
++
++	ucsi_unregister(fo->ucsi);
++	free_irq(fo->irq, fo);
++	ucsi_destroy(fo->ucsi);
++}
++
++static const struct platform_device_id flipper_one_ucsi_ids[] = {
++	{ "flipper-one-typec" },
++	{}
++};
++MODULE_DEVICE_TABLE(platform, flipper_one_ucsi_ids);
++
++static struct platform_driver flipper_one_ucsi_driver = {
++	.driver = {
++		.name = "flipper-one-typec",
++	},
++	.probe = flipper_one_ucsi_probe,
++	.remove = flipper_one_ucsi_remove,
++	.id_table = flipper_one_ucsi_ids,
++};
++module_platform_driver(flipper_one_ucsi_driver);
++
++MODULE_DESCRIPTION("UCSI driver for Flipper One MCU Type-C controller");
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_LICENSE("GPL");
+diff --git a/include/dt-bindings/mfd/flipper,one-mcu.h b/include/dt-bindings/mfd/flipper,one-mcu.h
+new file mode 100644
+index 000000000..1f9016c5d
+--- /dev/null
++++ b/include/dt-bindings/mfd/flipper,one-mcu.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++/* SPDX-FileCopyrightText: 2026 Flipper FZCO */
++/*
++ * Interrupts of the Flipper One MCU
++ */
++
++#ifndef _DT_BINDINGS_MFD_FLIPPER_ONE_MCU_H
++#define _DT_BINDINGS_MFD_FLIPPER_ONE_MCU_H
++
++/* Device tree ABI: append new interrupts, never renumber */
++#define FOMCU_INT_INPUT_BTN		0
++#define FOMCU_INT_INPUT_TOUCH		1
++#define FOMCU_INT_INPUT_HEADSET		2
++#define FOMCU_INT_INPUT_SWBTN		3
++#define FOMCU_INT_UCSI_EVENT		4
++#define FOMCU_INT_SYSTEM_RESET		5
++#define FOMCU_INT_SYSTEM_FRAME		6
++
++#endif /* _DT_BINDINGS_MFD_FLIPPER_ONE_MCU_H */
+diff --git a/include/linux/mfd/flipper-one-mcu.h b/include/linux/mfd/flipper-one-mcu.h
+new file mode 100644
+index 000000000..ddcf970db
+--- /dev/null
++++ b/include/linux/mfd/flipper-one-mcu.h
+@@ -0,0 +1,134 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* SPDX-FileCopyrightText: 2026 Flipper FZCO */
++/*
++ * Register definitions for the Flipper One MCU interconnect
++ */
++
++#ifndef __LINUX_MFD_FLIPPER_ONE_MCU_H
++#define __LINUX_MFD_FLIPPER_ONE_MCU_H
++
++#include <linux/i2c.h>
++#include <linux/notifier.h>
++#include <linux/regmap.h>
++
++#include <dt-bindings/mfd/flipper,one-mcu.h>
++
++#define FOMCU_REG_INTSTS		0x0000
++
++#define FOMCU_REG_CPUSTATE		0x0040
++
++/*
++ * These values are part of the wire protocol shared with the MCU firmware;
++ * keep them stable and in sync with the MCU side when adding new states.
++ */
++enum fomcu_cpu_states {
++	FOMCU_CPUSTATE_UNKNOWN = 0,
++	FOMCU_CPUSTATE_BOOTLOADER,	/* set by the MCU/bootloader itself */
++	FOMCU_CPUSTATE_KERNEL_INIT,	/* this driver has probed */
++	FOMCU_CPUSTATE_ONLINE,		/* userspace up / resumed from suspend */
++	FOMCU_CPUSTATE_SUSPEND_REQ,	/* userspace preparing to suspend */
++	FOMCU_CPUSTATE_SUSPEND,		/* kernel about to suspend */
++	FOMCU_CPUSTATE_REBOOT_REQ,	/* userspace preparing to reboot */
++	FOMCU_CPUSTATE_POWEROFF_REQ,	/* userspace preparing to power off */
++	FOMCU_CPUSTATE_SHUTTING_DOWN,	/* kernel reboot/power-off in progress */
++	FOMCU_CPUSTATE_POWERED_OFF,	/* safe to cut power to the PMIC */
++	FOMCU_CPUSTATE_RESTARTING,	/* safe to power-cycle the PMIC */
++	FOMCU_CPUSTATE_KEXEC_REQ,	/* userspace preparing to kexec */
++	FOMCU_CPUSTATE_PIVOT_REQ,	/* userspace preparing to switch root */
++	FOMCU_CPUSTATE_NUM_STATES
++};
++
++#define FOMCU_REG_VERSION		0x0080
++
++/* MCU response to the host powering off or restarting; forgotten on MCU reset */
++#define FOMCU_REG_SYSRST_MODE		0x0092
++#define FOMCU_SYSRST_MODE_DISABLED	0
++/* Boot the staged MCU image then, if an update staged one */
++#define FOMCU_SYSRST_MODE_SWITCH	1
++/* Delay from the powered-off or restarting CPU state to that, in 100 ms units */
++#define FOMCU_REG_SYSRST_DELAY		0x0094
++
++#define FOMCU_REG_INTSTS_INPUT		0x0100
++#define FOMCU_INTOFF_INPUT		0x0
++#define FOMCU_INTSTS_INPUT_BTN		BIT(0)
++#define FOMCU_INTSTS_INPUT_TOUCH	BIT(1)
++#define FOMCU_INTSTS_INPUT_HEADSET	BIT(2)
++#define FOMCU_INTSTS_INPUT_SWBTN	BIT(3)
++
++#define FOMCU_REG_INTSTS_UCSI		0x0102
++#define FOMCU_INTOFF_UCSI		0x2
++#define FOMCU_INTSTS_UCSI_EVENT		BIT(0)
++
++#define FOMCU_REG_INTSTS_SYSTEM		0x0104
++#define FOMCU_INTOFF_SYSTEM		0x4
++/* The MCU (re)started and lost the settings the host had written */
++#define FOMCU_INTSTS_SYSTEM_RESET	BIT(0)
++/* The MCU shows the host's image again and needs the current frame */
++#define FOMCU_INTSTS_SYSTEM_FRAME	BIT(1)
++
++#define FOMCU_REG_INTMSK_INPUT		0x0180
++#define FOMCU_REG_INTMSK_UCSI		0x0182
++#define FOMCU_REG_INTMSK_SYSTEM		0x0184
++
++#define FOMCU_REG_INPUT_BTNS		0x0200
++#define FOMCU_REG_INPUT_TOUCH_X		0x0202
++#define FOMCU_REG_INPUT_TOUCH_Y		0x0204
++#define FOMCU_REG_INPUT_TOUCH_Z		0x0206
++#define FOMCU_REG_INPUT_HEADSET		0x0208
++#define FOMCU_REG_INPUT_SWBTNS		0x020a
++
++#define FOMCU_REG_LEDS_BR_LINK		0x0300
++#define FOMCU_REG_LEDS_BR_POWER		0x0302
++#define FOMCU_REG_LEDS_BR_WATT		0x0304
++
++/* RGB565 values per each LED */
++#define FOMCU_REG_LEDS_COLOR_LINK1	0x0310
++#define FOMCU_REG_LEDS_COLOR_LINK2	0x0312
++#define FOMCU_REG_LEDS_COLOR_LINK3	0x0314
++#define FOMCU_REG_LEDS_COLOR_LINK4	0x0316
++
++#define FOMCU_REG_HAPTIC		0x0400
++#define FOMCU_HAPTIC_PLAY		BIT(15)
++#define FOMCU_HAPTIC_EFFECT		GENMASK(14, 8)
++#define FOMCU_HAPTIC_DURATION		GENMASK(7, 0)
++
++#define FOMCU_REG_UCSI			0x0500
++#define FOMCU_REG_UCSI_VERSION		(FOMCU_REG_UCSI + 0x00)
++#define FOMCU_REG_UCSI_CCI		(FOMCU_REG_UCSI + 0x04)
++#define FOMCU_REG_UCSI_CONTROL		(FOMCU_REG_UCSI + 0x08)
++#define FOMCU_REG_UCSI_MESSAGE_IN	0x0510
++#define FOMCU_REG_UCSI_MESSAGE_OUT	0x0610
++#define FOMCU_UCSI_MESSAGE_LEN		256
++#define FOMCU_REG_UCSI_MESSAGE_OUT_END	(FOMCU_REG_UCSI_MESSAGE_OUT + \
++					 FOMCU_UCSI_MESSAGE_LEN - 1)
++
++#define FOMCU_REG_FWUPD_STATUS		0xf000
++#define FOMCU_FWUPD_STATUS_STATE	GENMASK(7, 0)
++#define FOMCU_FWUPD_STATUS_ERROR	GENMASK(15, 8)
++#define FOMCU_REG_FWUPD_VERSION		0xf002
++#define FOMCU_REG_FWUPD_CMD		0xf004
++#define FOMCU_REG_FWUPD_BOOT_STATUS	0xf006
++#define FOMCU_FWUPD_BOOT_SLOT		GENMASK(7, 0)
++#define FOMCU_FWUPD_BOOT_TYPE		GENMASK(15, 8)
++#define FOMCU_REG_FWUPD_STAGED_VERSION	0xf008
++#define FOMCU_REG_FWUPD_PATCH		0xf00a
++#define FOMCU_REG_FWUPD_STAGED_PATCH	0xf00c
++#define FOMCU_REG_FWUPD_CRC		0xf020
++#define FOMCU_REG_FWUPD_BLOCKS		0xf022
++/* One frame: block data, then le16 block index and le16 block CRC */
++#define FOMCU_REG_FWUPD_DATA		0xf040
++#define FOMCU_FWUPD_BLOCK_SIZE		256
++#define FOMCU_FWUPD_FRAME_LEN		(FOMCU_FWUPD_BLOCK_SIZE + 4)
++
++#define FOMCU_REG_MAX			(FOMCU_REG_FWUPD_DATA + \
++					 FOMCU_FWUPD_FRAME_LEN - 1)
++
++struct fomcu_device {
++	struct i2c_client *client;
++	struct regmap *regmap;
++	struct notifier_block reboot_nb;
++	/* Last non-transient CPU state, restored on resume. */
++	enum fomcu_cpu_states cpustate;
++};
++
++#endif /* __LINUX_MFD_FLIPPER_ONE_MCU_H */
+diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
+index fc4c0dc63..2cb7652ff 100644
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -1359,6 +1359,17 @@ config SND_SOC_FS_AMP_LIB
+ 	select CRC16
+ 	tristate
+ 
++config SND_SOC_FLIPPER_ONE_HEADSET
++	tristate "Flipper One headset jack detection"
++	depends on MFD_FLIPPER_ONE
++	help
++	  Enable support for headset jack detection on the Flipper One
++	  networking multitool. Its MCU reports headphone and microphone
++	  presence and headset button presses to the sound card.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called snd-soc-flipper-one-headset.
++
+ config SND_SOC_FS210X
+ 	tristate 'FourSemi FS2104/5S digital audio amplifier'
+ 	depends on I2C
+diff --git a/sound/soc/codecs/Makefile b/sound/soc/codecs/Makefile
+index 23ac29d04..7c9494c24 100644
+--- a/sound/soc/codecs/Makefile
++++ b/sound/soc/codecs/Makefile
+@@ -142,6 +142,7 @@ snd-soc-es8375-y := es8375.o
+ snd-soc-es8389-y := es8389.o
+ snd-soc-es9039q2m-y := es9039q2m.o
+ snd-soc-es9356-y := es9356.o
++snd-soc-flipper-one-headset-y := flipper-one-headset.o
+ snd-soc-framer-y := framer-codec.o
+ snd-soc-fs-amp-lib-y := fs-amp-lib.o
+ snd-soc-fs210x-y := fs210x.o
+@@ -590,6 +591,7 @@ obj-$(CONFIG_SND_SOC_ES8375)    += snd-soc-es8375.o
+ obj-$(CONFIG_SND_SOC_ES8389)    += snd-soc-es8389.o
+ obj-$(CONFIG_SND_SOC_ES9039Q2M)	+= snd-soc-es9039q2m.o
+ obj-$(CONFIG_SND_SOC_ES9356)    += snd-soc-es9356.o
++obj-$(CONFIG_SND_SOC_FLIPPER_ONE_HEADSET)	+= snd-soc-flipper-one-headset.o
+ obj-$(CONFIG_SND_SOC_FRAMER)	+= snd-soc-framer.o
+ obj-$(CONFIG_SND_SOC_FS_AMP_LIB)+= snd-soc-fs-amp-lib.o
+ obj-$(CONFIG_SND_SOC_FS210X)	+= snd-soc-fs210x.o
+diff --git a/sound/soc/codecs/flipper-one-headset.c b/sound/soc/codecs/flipper-one-headset.c
+new file mode 100644
+index 000000000..b7be02b8a
+--- /dev/null
++++ b/sound/soc/codecs/flipper-one-headset.c
+@@ -0,0 +1,249 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// SPDX-FileCopyrightText: 2026 Flipper FZCO
++/*
++ * Flipper One headset jack detection through the MCU
++ */
++
++#include <linux/bits.h>
++#include <linux/cleanup.h>
++#include <linux/device.h>
++#include <linux/err.h>
++#include <linux/input-event-codes.h>
++#include <linux/interrupt.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++
++#include <linux/mfd/flipper-one-mcu.h>
++
++#include <sound/jack.h>
++#include <sound/soc.h>
++#include <sound/soc-dapm.h>
++
++#define FO_HS_HPPRESENT		BIT(0)
++#define FO_HS_MICPRESENT	BIT(1)
++#define FO_HS_BTN_A		BIT(2)
++#define FO_HS_BTN_B		BIT(3)
++#define FO_HS_BTN_C		BIT(4)
++#define FO_HS_BTN_D		BIT(5)
++
++#define FO_HS_JACK_MASK		(SND_JACK_HEADSET | SND_JACK_BTN_0 | \
++				 SND_JACK_BTN_1 | SND_JACK_BTN_2 | \
++				 SND_JACK_BTN_3)
++
++/*
++ * The MCU senses the headset mic line, biased by the codec, to detect the
++ * microphone and the buttons. Route the codec mic bias to this widget.
++ */
++#define FO_HS_MIC_DETECT	"Mic Detect"
++
++struct fo_headset {
++	struct device *dev;
++	struct regmap *regmap;
++	/* Serializes the fields below against the IRQ thread */
++	struct mutex lock;
++	struct snd_soc_component *component;
++	struct snd_soc_jack *jack;
++	unsigned int state;
++};
++
++static void fo_headset_update_bias(struct fo_headset *hs)
++	__must_hold(&hs->lock)
++{
++	struct snd_soc_dapm_context *dapm;
++
++	if (!hs->component)
++		return;
++
++	dapm = snd_soc_component_to_dapm(hs->component);
++
++	if (hs->state & FO_HS_HPPRESENT)
++		snd_soc_dapm_force_enable_pin(dapm, FO_HS_MIC_DETECT);
++	else
++		snd_soc_dapm_disable_pin(dapm, FO_HS_MIC_DETECT);
++
++	snd_soc_dapm_sync(dapm);
++}
++
++static void fo_headset_report(struct fo_headset *hs)
++	__must_hold(&hs->lock)
++{
++	int report = 0;
++
++	if (!hs->jack)
++		return;
++
++	if (hs->state & FO_HS_HPPRESENT)
++		report |= SND_JACK_HEADPHONE;
++	if (hs->state & FO_HS_MICPRESENT)
++		report |= SND_JACK_MICROPHONE;
++	if (hs->state & FO_HS_BTN_A)
++		report |= SND_JACK_BTN_0;
++	if (hs->state & FO_HS_BTN_B)
++		report |= SND_JACK_BTN_1;
++	if (hs->state & FO_HS_BTN_C)
++		report |= SND_JACK_BTN_2;
++	if (hs->state & FO_HS_BTN_D)
++		report |= SND_JACK_BTN_3;
++
++	snd_soc_jack_report(hs->jack, report, FO_HS_JACK_MASK);
++}
++
++static irqreturn_t fo_headset_irq(int irq, void *data)
++{
++	struct fo_headset *hs = data;
++	unsigned int state, changed;
++	int ret;
++
++	ret = regmap_read(hs->regmap, FOMCU_REG_INPUT_HEADSET, &state);
++	if (ret) {
++		dev_err(hs->dev, "Failed to read headset state: %d\n", ret);
++		return IRQ_NONE;
++	}
++
++	guard(mutex)(&hs->lock);
++
++	changed = hs->state ^ state;
++	hs->state = state;
++
++	if (changed & FO_HS_HPPRESENT)
++		fo_headset_update_bias(hs);
++
++	fo_headset_report(hs);
++
++	return IRQ_HANDLED;
++}
++
++static int fo_headset_set_jack(struct snd_soc_component *component,
++			       struct snd_soc_jack *jack, void *data)
++{
++	struct fo_headset *hs = snd_soc_component_get_drvdata(component);
++
++	if (jack) {
++		snd_jack_set_key(jack->jack, SND_JACK_BTN_0, KEY_PLAYPAUSE);
++		snd_jack_set_key(jack->jack, SND_JACK_BTN_1, KEY_VOLUMEUP);
++		snd_jack_set_key(jack->jack, SND_JACK_BTN_2, KEY_VOLUMEDOWN);
++		snd_jack_set_key(jack->jack, SND_JACK_BTN_3, KEY_VOICECOMMAND);
++	}
++
++	guard(mutex)(&hs->lock);
++
++	hs->jack = jack;
++	fo_headset_report(hs);
++
++	return 0;
++}
++
++static int fo_headset_get_jack_type(struct snd_soc_component *component)
++{
++	return FO_HS_JACK_MASK;
++}
++
++static int fo_headset_component_probe(struct snd_soc_component *component)
++{
++	struct fo_headset *hs = snd_soc_component_get_drvdata(component);
++
++	guard(mutex)(&hs->lock);
++
++	hs->component = component;
++	fo_headset_update_bias(hs);
++
++	return 0;
++}
++
++static void fo_headset_component_remove(struct snd_soc_component *component)
++{
++	struct fo_headset *hs = snd_soc_component_get_drvdata(component);
++
++	guard(mutex)(&hs->lock);
++
++	/* The card frees its jacks without detaching them first */
++	hs->jack = NULL;
++	hs->component = NULL;
++}
++
++/*
++ * The MCU reads the DC level of the mic line, not audio: model it as a
++ * consumer of the bias rather than an audio endpoint.
++ */
++static const struct snd_soc_dapm_widget fo_headset_dapm_widgets[] = {
++	SND_SOC_DAPM_SUPPLY(FO_HS_MIC_DETECT, SND_SOC_NOPM, 0, 0, NULL, 0),
++};
++
++static const struct snd_soc_component_driver fo_headset_component_driver = {
++	.name			= "flipper-one-headset",
++	.probe			= fo_headset_component_probe,
++	.remove			= fo_headset_component_remove,
++	.set_jack		= fo_headset_set_jack,
++	.get_jack_type		= fo_headset_get_jack_type,
++	.dapm_widgets		= fo_headset_dapm_widgets,
++	.num_dapm_widgets	= ARRAY_SIZE(fo_headset_dapm_widgets),
++};
++
++static int fo_headset_probe(struct platform_device *pdev)
++{
++	struct fomcu_device *fomcu = dev_get_drvdata(pdev->dev.parent);
++	struct device *dev = &pdev->dev;
++	struct fo_headset *hs;
++	int irq, ret;
++
++	hs = devm_kzalloc(dev, sizeof(*hs), GFP_KERNEL);
++	if (!hs)
++		return -ENOMEM;
++
++	hs->dev = dev;
++	hs->regmap = fomcu->regmap;
++	platform_set_drvdata(pdev, hs);
++
++	ret = devm_mutex_init(dev, &hs->lock);
++	if (ret)
++		return ret;
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++
++	ret = devm_request_threaded_irq(dev, irq, NULL, fo_headset_irq,
++					IRQF_ONESHOT | IRQF_NO_SUSPEND,
++					"flipper-one-headset", hs);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to request IRQ\n");
++
++	/* The MCU only interrupts on changes: start from the current state */
++	fo_headset_irq(irq, hs);
++
++	ret = devm_snd_soc_register_component(dev, &fo_headset_component_driver,
++					      NULL, 0);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to register component\n");
++
++	return 0;
++}
++
++static const struct of_device_id fo_headset_of_match[] = {
++	{ .compatible = "flipper,one-headset-jack" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, fo_headset_of_match);
++
++static const struct platform_device_id fo_headset_id_table[] = {
++	{ "flipper-one-headset", },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, fo_headset_id_table);
++
++static struct platform_driver fo_headset_driver = {
++	.driver = {
++		.name = "flipper-one-headset",
++		.of_match_table = fo_headset_of_match,
++	},
++	.probe = fo_headset_probe,
++	.id_table = fo_headset_id_table,
++};
++module_platform_driver(fo_headset_driver);
++
++MODULE_DESCRIPTION("Flipper One headset jack detection driver");
++MODULE_AUTHOR("Alexey Charkov <alchark@flipper.net>");
++MODULE_LICENSE("GPL");
+-- 
+2.43.0
+

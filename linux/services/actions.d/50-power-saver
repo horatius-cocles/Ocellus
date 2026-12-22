@@ -1,0 +1,9 @@
+#!/bin/sh
+# Name: Power saver
+# Lowest processor speed: longer on batteries, slower. Back to normal at the next start.
+P=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+on() { [ "$(cat "$P" 2>/dev/null)" = powersave ]; }
+case "$1" in
+    state) if on; then echo on; else echo off; fi ;;
+    run) if on; then echo ondemand > "$P"; else echo powersave > "$P"; fi ;;
+esac

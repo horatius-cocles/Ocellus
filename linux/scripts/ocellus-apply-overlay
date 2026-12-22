@@ -1,0 +1,49 @@
+#!/bin/sh
+# ocellus-apply-overlay — enables (or removes) the Ocellus overlay on a Compute Module 5.
+#
+# On the CM5 the device tree is assembled by the Raspberry Pi firmware, before U-Boot:
+# it reads config.txt on the FAT partition (mounted at /boot/firmware) and applies the
+# overlays listed there. The overlay therefore applies to EVERY Flipper OS profile at once
+# (they all boot through the same firmware), and survives kernel updates.
+#
+# Usage:
+#   sudo ocellus-apply-overlay                 copy the overlay and add "dtoverlay=ocellus"
+#   sudo ocellus-apply-overlay --lora          same, with the PIO UART on GPIO19/21 (LoRa/GNSS)
+#   sudo ocellus-apply-overlay --remove
+#   ocellus-apply-overlay --status
+set -eu
+DTBO=/usr/lib/ocellus/ocellus.dtbo
+FW=${OCELLUS_FIRMWARE_DIR:-/boot/firmware}
+CFG=$FW/config.txt
+line="dtoverlay=ocellus"
+action=add
+for a in "$@"; do
+    case "$a" in
+        --remove) action=remove ;;
+        --lora) line="dtoverlay=ocellus,pio_uart_lora" ;;
+        --status) action=status ;;
+        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+        *) echo "unknown option: $a" >&2; exit 2 ;;
+    esac
+done
+mountpoint -q "$FW" || systemctl start boot-firmware.mount 2>/dev/null || mount "$FW" 2>/dev/null || true
+[ -f "$CFG" ] || { echo "ERROR: $CFG not found (FAT boot partition not mounted at $FW?)" >&2; exit 1; }
+
+if [ "$action" = status ]; then
+    if grep -q '^dtoverlay=ocellus' "$CFG"; then echo "config.txt: $(grep '^dtoverlay=ocellus' "$CFG")"
+    else echo "config.txt: Ocellus overlay NOT enabled"; fi
+    [ -f "$FW/overlays/ocellus.dtbo" ] && echo "$FW/overlays/ocellus.dtbo present" || echo "$FW/overlays/ocellus.dtbo MISSING"
+    exit 0
+fi
+[ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
+tmp=$(mktemp)
+grep -v '^dtoverlay=ocellus' "$CFG" > "$tmp"
+if [ "$action" = add ]; then
+    [ -f "$DTBO" ] || { echo "$DTBO missing (run ocellus-install.sh again)" >&2; rm -f "$tmp"; exit 1; }
+    install -d "$FW/overlays"
+    install -m 0644 "$DTBO" "$FW/overlays/ocellus.dtbo"
+    # the overlay must come after the [all] section that enables uart0 / spi / i2c
+    printf '%s\n' "$line" >> "$tmp"
+fi
+cat "$tmp" > "$CFG"; rm -f "$tmp"; sync
+echo "config.txt updated ($([ "$action" = add ] && echo "$line" || echo "overlay removed")). Reboot for the change to take effect."

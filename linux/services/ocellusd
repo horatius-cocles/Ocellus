@@ -1,0 +1,298 @@
+#!/usr/bin/python3
+"""ocellusd - the Linux side of the Ocellus screens.
+
+  - shuts down or restarts Linux when the Pico asks for it (button, menu, low battery);
+  - sends the state of the CM5, the network and the time to the Pico (menu "System");
+  - publishes the actions of /etc/ocellus/actions.d (menu "Actions") and runs the one chosen.
+
+An action is an executable file that belongs to root, for example 10-wifi:
+    # Name: Wi-Fi            up to 23 bytes, shown on the screen
+    # Confirm: yes           optional: the screen asks first
+It is called with "state" (prints up to 7 characters, may print nothing) and with "run".
+Started by ocellusd.service. Python standard library only."""
+import calendar
+import os
+import re
+import socket
+import stat
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.environ.get("OCELLUS_LIB", "/usr/lib/ocellus"))
+import ocellus_mcu as mcu  # noqa: E402
+
+ACTIONS_DIR = os.environ.get("OCELLUS_ACTIONS", "/etc/ocellus/actions.d")
+ACTION_LIMIT_S = 25 * 60          # the Pico waits for 30 minutes
+STATE_LIMIT_S = 3
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def output(*command, limit=STATE_LIMIT_S):
+    try:
+        return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=limit, check=False).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def content(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+# ---------------- State of the CM5 ----------------
+class Load:
+    def __init__(self):
+        self.last = None
+
+    def percent(self):
+        fields = [int(v) for v in content("/proc/stat").split("\n", 1)[0].split()[1:]]
+        if len(fields) < 5:
+            return 0
+        idle, total = fields[3] + fields[4], sum(fields[:8])
+        before, self.last = self.last, (idle, total)
+        if not before or total <= before[1]:
+            return 0
+        return round(100 - 100 * (idle - before[0]) / (total - before[1]))
+
+
+def temperature():                # tenths of a degree
+    t = content("/sys/class/thermal/thermal_zone0/temp").strip()
+    return int(t) // 100 if t.lstrip("-").isdigit() else 0
+
+
+def memory():
+    m = dict(re.findall(r"^(\w+):\s+(\d+)", content("/proc/meminfo"), re.M))
+    total = int(m.get("MemTotal", 0))
+    return round(100 - 100 * int(m.get("MemAvailable", 0)) / total) if total else 0
+
+
+def disk():
+    s = os.statvfs("/")
+    return round(100 * (s.f_blocks - s.f_bfree) / s.f_blocks) if s.f_blocks else 0
+
+
+def throttled():
+    m = re.search(r"=0x([0-9a-fA-F]+)", output("vcgencmd", "get_throttled"))
+    return int(m.group(1), 16) & 15 if m else 0
+
+
+def address():
+    """Address of the interface used to leave this network. Nothing is sent."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))
+        return s.getsockname()[0]
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+
+def wifi():
+    link = output("iw", "dev", "wlan0", "link")
+    name, level = re.search(r"SSID: (.*)", link), re.search(r"signal: (-?\d+)", link)
+    if not name:
+        return ""
+    level = f"  {level.group(1)} dBm" if level else ""
+    return mcu.cut(name.group(1).strip(), mcu.SLOT - len(level))[:-1].decode() + level
+
+
+def system():
+    r = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', content("/etc/os-release"), re.M))
+    return f"{r.get('ID', 'linux').capitalize()} {r.get('VERSION_ID', '')}  {os.uname().release.split('-')[0]}"
+
+
+# ---------------- Actions ----------------
+class Action:
+    def __init__(self, path):
+        self.path = path
+        head = content(path)[:2000]
+        name = re.search(r"^# Name: *(.+?) *$", head, re.M)
+        confirm = re.search(r"^# Confirm: *yes", head, re.M | re.I)
+        self.name = ("!" if confirm else "") + (name.group(1) if name else os.path.basename(path))
+
+    def state(self):
+        return output(self.path, "state").strip().split("\n")[0]
+
+    def run(self):
+        try:
+            return subprocess.run([self.path, "run"], stdin=subprocess.DEVNULL, timeout=ACTION_LIMIT_S, check=False).returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log(f"{self.path}: {e}")
+            return 1
+
+
+def trusted(path):
+    """These files run as root: only root may have written them."""
+    s = os.stat(path)
+    return s.st_uid == os.geteuid() and not s.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+
+
+def find_actions():
+    found = []
+    try:
+        if not trusted(ACTIONS_DIR):
+            log(f"{ACTIONS_DIR}: ignored, others than root can write there")
+            return []
+        for n in sorted(os.listdir(ACTIONS_DIR)):
+            path = os.path.join(ACTIONS_DIR, n)
+            if n.startswith(".") or n.endswith(("~", ".dpkg-old", ".dpkg-dist")) or not os.path.isfile(path) or not os.access(path, os.X_OK):
+                continue
+            if trusted(path):
+                found.append(Action(path))
+            else:
+                log(f"{path}: ignored, others than root can write to it")
+    except OSError:
+        pass
+    return found[:mcu.ACTIONS_MAX]
+
+
+# ---------------- Service ----------------
+class Service:
+    def __init__(self, pico):
+        self.pico = pico
+        self.load = Load()
+        self.sent = {}            # what the Pico already has
+        self.actions = []
+        self.running = None       # [number, thread, result]
+        self.beat = 0
+        self.uptime = None
+        self.due = {"state": 0, "slow": 0, "clock": 0}
+
+    def text(self, slot, text, size=mcu.SLOT, offset=0):
+        if self.sent.get((slot, offset)) != text:
+            self.pico.text(slot, text, size, offset)
+            self.sent[slot, offset] = text
+
+    def forget(self):             # new Pico, or Pico restarted: everything is sent again
+        self.sent.clear()
+        self.due = dict.fromkeys(self.due, 0)
+        if self.running is None:
+            self.pico.write(mcu.ACTION_DONE, 0xFF00)      # nothing is running, whatever the Pico waits for
+
+    def requests(self):
+        wanted = self.pico.read(mcu.SHUTDOWN_REQ)
+        if wanted not in (1, 2):
+            return False
+        time.sleep(0.5)           # read twice: one bad transfer does not turn the machine off
+        if self.pico.read(mcu.SHUTDOWN_REQ) != wanted:
+            return False
+        what = "poweroff" if wanted == 1 else "reboot"
+        log(f"{what} asked by the Pico")
+        subprocess.run(["systemctl", what], check=False)
+        return True
+
+    def state(self):
+        p = self.pico
+        p.write(mcu.HOST_TEMP, temperature())
+        p.write(mcu.HOST_LOAD, self.load.percent())
+        p.write(mcu.HOST_MEM, memory())
+        p.write(mcu.HOST_DISK, disk())
+        p.write(mcu.HOST_FLAGS, throttled())
+        self.beat = (self.beat + 1) & 0xFFFF
+        p.write(mcu.HOST_BEAT, self.beat)
+
+    def slow(self):
+        self.text(mcu.T_HOSTNAME, socket.gethostname())
+        self.text(mcu.T_IP, address())
+        self.text(mcu.T_WIFI, wifi())
+        self.text(mcu.T_OS, system())
+        self.actions = find_actions()
+        self.action_texts()
+
+    def action_texts(self):
+        for i in range(mcu.ACTIONS_MAX):
+            a = self.actions[i] if i < len(self.actions) else None
+            self.text(mcu.T_ACTION + i, a.state() if a else "", mcu.SLOT - mcu.ACTION_NAME, mcu.ACTION_NAME)
+            self.text(mcu.T_ACTION + i, a.name if a else "", mcu.ACTION_NAME)
+
+    def clock(self):
+        now = time.localtime()
+        if now.tm_year >= 2026:   # otherwise the CM5 does not know the time itself
+            t = calendar.timegm(now)
+            self.pico.write(mcu.TIME_LO, t & 0xFFFF)
+            self.pico.write(mcu.TIME_HI, t >> 16)
+
+    def action(self):
+        if self.running:
+            number, thread, result = self.running
+            if thread.is_alive():
+                return
+            self.running = None
+            self.action_texts()
+            self.pico.write(mcu.ACTION_DONE, number | (min(result[0] & 0xFF, 0xFE) << 8))
+            return
+        number = self.pico.read(mcu.ACTION)
+        if not number:
+            return
+        self.pico.write(mcu.ACTION, 0)                    # taken
+        if not 1 <= number <= len(self.actions):
+            self.pico.write(mcu.ACTION_DONE, number & 0xFF | 1 << 8)
+            return
+        chosen, result = self.actions[number - 1], [1]
+        log(f"action: {chosen.name}")
+
+        def work():
+            result[0] = chosen.run()
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        self.running = [number, thread, result]
+
+    def step(self, now):
+        if self.requests():
+            return False
+        uptime = self.pico.read(mcu.UPTIME_S)
+        if self.uptime is None or uptime < self.uptime:   # also true once every 18 hours, harmless
+            self.pico.check()
+            self.forget()
+        self.uptime = uptime
+        for name, period in (("clock", 60), ("state", 5), ("slow", 20)):
+            if now >= self.due[name]:
+                self.due[name] = now + period
+                getattr(self, name)()
+        self.action()
+        return True
+
+
+def main():
+    told = ""
+    while True:
+        pico = None
+        try:
+            pico = mcu.Pico()
+            pico.check()
+            log(f"Pico found on i2c-{pico.bus}")
+            told = ""
+            service, errors = Service(pico), 0
+            while errors < 5:
+                try:
+                    if not service.step(time.monotonic()):
+                        return
+                    errors = 0
+                except mcu.NoPico:
+                    raise
+                except OSError as e:                      # a transfer may fail while the Pico writes its flash
+                    errors += 1
+                    if errors == 5:
+                        log(f"link lost: {e}")
+                time.sleep(1)
+        except OSError as e:
+            if str(e) != told:
+                told = str(e)
+                log(told)
+        finally:
+            if pico:
+                pico.close()
+        time.sleep(10)
+
+
+if __name__ == "__main__":
+    main()

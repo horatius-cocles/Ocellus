@@ -1,0 +1,18 @@
+#!/bin/sh
+# Name: Hotspot
+# Wi-Fi access point "Ocellus". The password is drawn at the first start, then shown on the screen.
+CON=ocellus-hotspot
+on() { nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$CON"; }
+case "$1" in
+    state) if on; then echo on; else echo off; fi ;;
+    run)
+        if on; then nmcli connection down "$CON"; exit; fi
+        if ! nmcli -t -f NAME connection show | grep -qx "$CON"; then
+            key=$(LC_ALL=C tr -dc 'a-hjkmnp-z2-9' < /dev/urandom | head -c 12)
+            nmcli connection add type wifi ifname wlan0 con-name "$CON" autoconnect no ssid Ocellus \
+                802-11-wireless.mode ap ipv4.method shared wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$key" || exit 1
+        fi
+        nmcli radio wifi on
+        nmcli connection up "$CON" || exit 1
+        ocellus notify "Hotspot Ocellus, password $(nmcli -s -g 802-11-wireless-security.psk connection show "$CON")" ;;
+esac

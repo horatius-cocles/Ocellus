@@ -1,0 +1,4 @@
+#!/bin/sh
+# Name: Restart FlipCTL
+[ "$1" = run ] || exit 0
+systemctl restart flipctl.service

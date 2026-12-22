@@ -1,0 +1,64 @@
+#!/usr/bin/python3
+"""ocellus - talks to the Pico from Linux. Needs root, or the i2c group.
+
+  ocellus status                     batteries, charger, expansion port
+  ocellus notify [-w] <text>         message on the screen (-w: warning), 63 bytes at most
+  ocellus ext on | off               5 V and 3.3 V of the expansion port J10
+  ocellus limit [80 | 90 | 100]      charge limit, in percent
+Diagnostic of the whole chain: sudo ocellus-doctor"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.environ.get("OCELLUS_LIB", "/usr/lib/ocellus"))
+import ocellus_mcu as mcu  # noqa: E402
+
+
+def ext_line(value):
+    return "CUT BY AN OVERCURRENT" if value & 2 else "on" if value & 1 else "off"
+
+
+def status(p):
+    v, flags = p.read(mcu.VERSION), p.read(mcu.BATT_FLAGS)
+    print(f"Pico firmware   {v >> 8}.{v & 255}, on i2c-{p.bus}, supply {p.read(mcu.VSYS_MV)} mV")
+    if flags & 1:
+        note = "  CRITICAL: shutdown close" if flags & 4 else "  LOW" if flags & 2 else ""
+        print(f"Batteries       {p.read(mcu.BATT_PCT)} %  {p.read(mcu.BATT_MV)} mV  {-p.read(mcu.BATT_MA, signed=True):+d} mA (+ = charging){note}")
+    else:
+        print("Batteries       not seen: no cells, or battery board not connected")
+    print(f"USB-C           {p.read(mcu.VBUS_MV)} mV, charge limit {p.read(mcu.CHARGE_LIMIT)} %{', charging' if flags & 16 else ''}")
+    print(f"Expansion port  {ext_line(p.read(mcu.EXT_PORT))}")
+
+
+def main(args):
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if args else 2
+    p = mcu.Pico()
+    p.check()
+    command, rest = args[0], args[1:]
+    if command == "status" and not rest:
+        status(p)
+    elif command == "notify" and [a for a in rest if a != "-w"]:
+        p.notify(" ".join(a for a in rest if a != "-w"), "-w" in rest)
+    elif command == "ext" and rest in (["on"], ["off"]):
+        p.write(mcu.EXT_PORT, int(rest[0] == "on"))
+        time.sleep(1)
+        state = p.read(mcu.EXT_PORT)
+        print(ext_line(state))
+        return int((state & 3) != (rest[0] == "on"))
+    elif command == "limit" and not rest:
+        print(p.read(mcu.CHARGE_LIMIT))
+    elif command == "limit" and rest[0] in ("80", "90", "100") and len(rest) == 1:
+        p.write(mcu.CHARGE_LIMIT, int(rest[0]))
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except OSError as e:
+        sys.exit(f"ocellus: {e}")

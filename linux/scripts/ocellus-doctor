@@ -1,0 +1,114 @@
+#!/bin/sh
+# ocellus-doctor — full diagnostic of the Ocellus on the Linux side, Ocellus (Compute Module 5).
+#
+# Goes through, in boot order, everything that has to work for the screen and the
+# buttons to work, and for each failure says what to check.
+# Changes nothing. Usage: ocellus-doctor         (sudo recommended for the I2C read)
+# Exit code: 0 if everything is fine, 1 otherwise.
+set -u
+FW=/boot/firmware
+ok=0; ko=0; warn=0
+pass() { ok=$((ok + 1));   printf '  [ OK ] %s\n' "$1"; }
+fail() { ko=$((ko + 1));   printf '  [FAIL] %s\n         -> %s\n' "$1" "$2"; }
+note() { warn=$((warn + 1)); printf '  [ ?? ] %s\n         -> %s\n' "$1" "$2"; }
+
+echo "== 1. Board, kernel and power supply"
+model=$( { tr -d '\0' < /proc/device-tree/model; } 2>/dev/null || true)
+case "$model" in
+    *"Compute Module 5"*) pass "board: $model" ;;
+    *) note "board: ${model:-unknown}" "this package targets the Compute Module 5" ;;
+esac
+if command -v add-dtbo >/dev/null 2>&1; then pass "Flipper OS detected (flipperos-btrfs-tools present)"
+else note "Flipper OS tools not found" "the drivers still work on any kernel built with linux/kernel/"; fi
+if grep -q "flipper" "/lib/modules/$(uname -r)/modules.builtin" 2>/dev/null || [ -d /sys/bus/i2c/drivers/flipper-one-mcu ]; then
+    pass "kernel $(uname -r) contains the Flipper One drivers"
+else
+    fail "kernel $(uname -r) without the Flipper One drivers" "boot the Ocellus kernel (linux/kernel/)"
+fi
+if command -v vcgencmd >/dev/null 2>&1; then
+    th=$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2)
+    case "$th" in
+        0x0) pass "no undervoltage or throttling since boot" ;;
+        "") note "vcgencmd get_throttled unreadable" "-" ;;
+        *) note "get_throttled = $th" "bit 0/16 = undervoltage: 5 V supply of the main board or cells empty; bit 2/18 = throttling: heatsink, fan, vents" ;;
+    esac
+fi
+
+if command -v rpi-eeprom-config >/dev/null 2>&1; then
+    halt=$(rpi-eeprom-config 2>/dev/null | sed -n 's/^POWER_OFF_ON_HALT=//p')
+    if [ "$halt" = 1 ]; then pass "EEPROM: POWER_OFF_ON_HALT=1 (the Pico sees when Linux has stopped)"
+    else note "EEPROM: POWER_OFF_ON_HALT=${halt:-not set}" "without it the Pico may never see the end of a shutdown: sudo rpi-eeprom-config -e, set POWER_OFF_ON_HALT=1"; fi
+    psu=$(rpi-eeprom-config 2>/dev/null | sed -n 's/^PSU_MAX_CURRENT=//p')
+    if [ "$psu" = 5000 ]; then pass "EEPROM: PSU_MAX_CURRENT=5000 (1.6 A allowed on the USB ports)"
+    else note "EEPROM: PSU_MAX_CURRENT=${psu:-not set}" "the main board feeds the CM5 directly, without USB-PD: sudo rpi-eeprom-config -e, add PSU_MAX_CURRENT=5000"; fi
+fi
+
+echo "== 2. Device tree overlay (Raspberry Pi firmware, config.txt)"
+if grep -qs '^dtoverlay=ocellus' "$FW/config.txt"; then pass "config.txt: $(grep '^dtoverlay=ocellus' "$FW/config.txt")"
+else fail "config.txt does not load the Ocellus overlay" "sudo ocellus-apply-overlay, then reboot"; fi
+if [ -f "$FW/overlays/ocellus.dtbo" ]; then pass "$FW/overlays/ocellus.dtbo present"
+else fail "$FW/overlays/ocellus.dtbo missing" "sudo ocellus-apply-overlay"; fi
+if [ -e /proc/device-tree/__symbols__/ocellus_mcu ] || ls /sys/bus/i2c/devices/*-0069 >/dev/null 2>&1; then
+    pass "overlay applied by the firmware"
+else
+    fail "overlay absent from the live device tree" "check config.txt; the firmware logs its errors: sudo vclog -m | grep -i overlay"
+fi
+
+echo "== 3. I2C link with the Pico 2 (commands, buttons)"
+dev=$(ls -d /sys/bus/i2c/devices/*-0069 2>/dev/null | head -1)
+if [ -z "$dev" ]; then
+    fail "no I2C device 0x69 declared" "overlay not loaded: see step 2"
+else
+    bus=$(basename "$dev" | cut -d- -f1)
+    if [ -e "$dev/driver" ]; then
+        pass "driver $(basename "$(readlink -f "$dev/driver")") bound to i2c-$bus/0x69"
+        st=$(cat "$dev/cpustate" 2>/dev/null || echo "?")
+        if [ "$st" = online ]; then pass "CPU state reported to the MCU: online"
+        else note "CPU state reported to the MCU: $st" "expected: online (systemctl status flipper-one-online)"; fi
+    else
+        fail "the flipper-one-mcu driver did not bind to i2c-$bus/0x69" \
+             "the Pico does not answer: firmware flashed? GPIO2/GPIO3 of the CM5, Pico GP20/GP21; dmesg | grep -i flipper"
+    fi
+fi
+
+echo "== 4. Screen (SPI0) and FlipCTL"
+spi=""
+for d in /sys/bus/spi/devices/spi*.0; do
+    [ -e "$d/driver" ] || continue
+    case "$(basename "$(readlink -f "$d/driver")")" in flipper_one_display) spi=$d ;; esac
+done
+if [ -n "$spi" ]; then pass "driver flipper_one_display bound to $(basename "$spi")"
+else fail "driver flipper_one_display not bound" "overlay (step 2) or MCU absent (step 3): the screen depends on the MCU interrupt"; fi
+if systemctl is-active --quiet flipctl 2>/dev/null; then pass "flipctl service active"
+else note "flipctl service inactive or absent" "profile without FlipCTL? systemctl status flipctl"; fi
+
+echo "== 5. Buttons (evdev)"
+if grep -q "Flipper One Buttons" /proc/bus/input/devices 2>/dev/null; then pass "input device 'Flipper One Buttons' present (test: sudo evtest)"
+else fail "device 'Flipper One Buttons' absent" "depends on the flipper-one-mcu driver (step 3)"; fi
+
+echo "== 6. ++ extension (battery, clean shutdown), cooling and module ports"
+if [ -n "${dev:-}" ] && command -v i2ctransfer >/dev/null 2>&1; then
+    if out=$(i2ctransfer -f -y "$bus" w2@0x69 0x80 0x00 r2 2>/dev/null); then
+        # shellcheck disable=SC2086
+        set -- $out
+        if [ "$(( $1 + $2 * 256 ))" = "$((0xF122))" ]; then pass "Ocellus firmware recognized (register 0x8000): details with ocellus status"
+        else note "unexpected register 0x8000 ($out)" "the Pico is not running the Ocellus firmware"; fi
+    else
+        note "direct I2C read impossible" "run again with sudo"
+    fi
+fi
+if systemctl is-active --quiet ocellusd 2>/dev/null; then pass "ocellusd service active (shutdown, state and actions on the screen)"
+else fail "ocellusd service inactive" "sudo sh scripts/ocellus-install.sh, or sudo systemctl enable --now ocellusd"; fi
+if ls /sys/devices/platform/cooling_fan/hwmon/*/fan1_input >/dev/null 2>&1; then pass "fan driven by the kernel"
+else note "fan not seen" "dtparam=cooling_fan in config.txt? fan plugged in? Without it the CM5 throttles at 85 °C in the closed case"; fi
+if [ -d /sys/bus/platform/drivers/sdhci-dwcmshc ] && ls -d /sys/bus/platform/drivers/sdhci-dwcmshc/*.mmc >/dev/null 2>&1; then pass "microSD controller (RP1) bound"
+else note "microSD controller not bound" "overlay loaded with nosd, or sdhci-of-dwcmshc module missing"; fi
+if ls /dev/rtc0 >/dev/null 2>&1; then pass "real-time clock present"; else note "no /dev/rtc0" "kernel without CONFIG_RTC_DRV_RPI?"; fi
+for l in /dev/ocellus-nfc /dev/spidev0.1 /dev/ocellus-console; do
+    if [ -e "$l" ]; then pass "$l present"
+    else note "$l absent" "overlay not loaded, or udev rules not installed (ocellus-install.sh)"; fi
+done
+
+echo
+echo "Result: $ok OK, $ko failure(s), $warn item(s) to look at."
+[ "$ko" = 0 ]

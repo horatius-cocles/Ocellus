@@ -1,0 +1,50 @@
+# Ocellus - /boot/firmware/config.txt (FAT partition no. 1 of the CM5 eMMC)
+# Read by the CM5 EEPROM firmware before anything else.
+#
+#   EEPROM -> this file -> CM5 DTB + ocellus overlay -> u-boot.bin (Flipper U-Boot, BLS bootmeth)
+#   -> /boot/loader/entries on the btrfs -> Ocellus kernel, chosen Flipper OS profile.
+
+[all]
+arm_64bit=1
+kernel=u-boot.bin
+# The firmware picks bcm2712-rpi-cm5-cm5io.dtb (or a variant) by itself: do not force device_tree=.
+
+# Wi-Fi and Bluetooth on the external antenna (U.FL socket of the CM5): the main board has no ground
+# cut-out under the internal one. With no antenna plugged in, reception is very poor.
+dtparam=ant2
+
+# Buses connected to the Pico
+dtparam=i2c_arm=on
+dtparam=spi=on
+# UART0 to the Pico: Linux console at 1,500,000 baud. enable_uart stays at 0, otherwise the firmware
+# would write to this console at another speed.
+enable_uart=0
+
+# Pico (commands, display), CC1101, NFC UART, microSD.
+# LoRa module instead of NFC: dtoverlay=ocellus,pio_uart_lora
+dtoverlay=ocellus
+
+# M.2 port (Hailo NPU or SSD): the CM5 does not turn it on by itself. PCIe 2.0; try
+# dtparam=pciex1_gen=3 only once the board is validated.
+dtparam=pciex1
+
+# Case fan, driven by the kernel: starts at 55 °C
+dtparam=cooling_fan
+dtparam=fan_temp0=55000
+dtparam=fan_temp1=65000
+dtparam=fan_temp2=75000
+
+# Clock: VBAT comes from the board's permanent 3.3 V. NEVER add dtparam=rtc_bbat_vchg
+# (it would make the CM5 charge this 3.3 V rail).
+
+dtoverlay=vc4-kms-v3d-pi5
+disable_overscan=1
+
+# USB port: do not limit it to 600 mA, the board has its own supply
+usb_max_current_enable=1
+
+# EEPROM settings, once, with "sudo rpi-eeprom-config -e":
+#   PSU_MAX_CURRENT=5000      the CM5 is powered directly, without USB-PD
+#   POWER_OFF_ON_HALT=1       its 3.3 V drops at shutdown: this is how
+#                             the Pico knows it can cut the 5 V. Do not set it to 0.
+#   BOOT_ORDER=0xf1           eMMC only

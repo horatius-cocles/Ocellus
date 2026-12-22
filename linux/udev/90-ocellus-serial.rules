@@ -1,0 +1,6 @@
+# Ocellus: stable names for the UARTs of the main board.
+# /dev/ocellus-nfc : software UART of the RP1 PIO block (GPIO12/17 by default, PN532 on J10)
+# /dev/ocellus-lora : same PIO UART when the overlay is loaded with pio_uart_lora (GPIO19/21)
+# /dev/ocellus-console : hardware UART0 (GPIO14/15) towards the Pico (Linux console, 1 500 000 baud)
+SUBSYSTEM=="tty", KERNEL=="ttyPIO0", SYMLINK+="ocellus-nfc ocellus-lora"
+SUBSYSTEM=="tty", KERNEL=="ttyAMA0", SYMLINK+="ocellus-console"

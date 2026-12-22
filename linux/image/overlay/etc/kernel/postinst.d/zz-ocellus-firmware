@@ -1,0 +1,16 @@
+#!/bin/sh
+# Ocellus: after a kernel is installed, copies its CM5 DTBs and
+# overlays to the FAT partition read by the firmware (/boot/firmware).
+# The firmware applies ocellus.dtbo there, then passes the DT to U-Boot and Linux.
+set -e
+ver="$1"
+fw=/boot/firmware
+src="/usr/lib/linux-image-$ver"
+mountpoint -q "$fw" || { echo "zz-ocellus-firmware: $fw not mounted, nothing copied" >&2; exit 0; }
+[ -d "$src" ] || exit 0
+find "$src" -name 'bcm2712*-rpi-cm5*.dtb' -exec cp -f {} "$fw"/ \;
+mkdir -p "$fw/overlays"
+find "$src" -path '*overlays*' \( -name '*.dtbo' -o -name 'overlay_map.dtb' \) -exec cp -f {} "$fw/overlays/" \;
+# The Ocellus overlay comes from the ocellus package, not from the kernel
+[ -f /usr/lib/ocellus/ocellus.dtbo ] && cp -f /usr/lib/ocellus/ocellus.dtbo "$fw/overlays/"
+sync -f "$fw" 2>/dev/null || sync

@@ -1,0 +1,11 @@
+[Unit]
+Description=Ocellus: link with the Pico (shutdown, state, actions)
+After=multi-user.target
+
+[Service]
+ExecStart=/usr/local/sbin/ocellusd
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

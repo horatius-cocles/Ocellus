@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * Ocellus: overlay for the Compute Module 5 (BCM2712 + RP1), Raspberry Pi kernel 7.4
+ *
+ * Connects the Raspberry Pi Pico 2 of the main board, which speaks the SAME protocol as the
+ * Flipper One MCU: the Flipper OS drivers (flipper-one-mcu, flipper-one-input,
+ * flipper-one-display) and FlipCTL work unchanged.
+ *
+ * Wiring (main board netlist.csv; GPIO number, then CM5 pin):
+ *   GPIO2  58  I2C1 SDA      <-> Pico GP20 (I2C slave 0x69)
+ *   GPIO3  56  I2C1 SCL      <-> Pico GP21
+ *   GPIO4  54  MCU_INT#      <-  Pico GP22 (open drain, active low, pull-up R8)
+ *   GPIO14 55  UART0 TXD     ->  Pico GP1 (console 1,500,000 8N1)
+ *   GPIO15 51  UART0 RXD     <-  Pico GP0
+ *   GPIO18 49  FRAME_ACTIVE# ->  Pico GP19
+ *   GPIO10 44  SPI0 MOSI     ->  Pico GP16 and J10
+ *   GPIO9  40  SPI0 MISO     <-  J10 only (CC1101)
+ *   GPIO11 38  SPI0 SCLK     ->  Pico GP18 and J10
+ *   GPIO8  39  CS0           ->  Pico GP17 (image)
+ *   GPIO5  34  CS1           ->  J10, CC1101
+ *   GPIO6  30  CC1101 GDO0   GPIO13 28  CC1101 GDO2
+ *   GPIO12 31  PIO UART TX   ->  J10, PN532
+ *   GPIO17 50  PIO UART RX   <-  J10, PN532
+ *   GPIO19 26 / GPIO21 25    J10, LoRa/GNSS: pio_uart_lora parameter (one PIO UART at a time)
+ *   GPIO22 to GPIO27         microSD J305, RP1 SD controller
+ *
+ * J10 has power only when the expansion port is on (Pico menu, or sudo ocellus ext on).
+ *
+ * Parameters: dtoverlay=ocellus,pio_uart_lora        PIO UART to the LoRa/GNSS module
+ *             dtoverlay=ocellus,display_hz=20000000  try a faster SPI clock
+ *             dtoverlay=ocellus,nosd                 microSD off
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/mfd/flipper,one-mcu.h>
+
+/ {
+	compatible = "brcm,bcm2712";
+
+	/* RP1 pins */
+	fragment@0 {
+		target = <&gpio>;
+		__overlay__ {
+			ocellus_mcu_int: ocellus-mcu-int {
+				function = "gpio";
+				pins = "gpio4";
+				bias-pull-up;
+			};
+
+			ocellus_frame_active: ocellus-frame-active {
+				function = "gpio";
+				pins = "gpio18";
+				bias-disable;
+			};
+
+			/* CS0 (image) and CS1 (CC1101) as GPIOs: each slave has its own CS */
+			ocellus_spi_cs: ocellus-spi-cs {
+				function = "gpio";
+				pins = "gpio8", "gpio5";
+				bias-pull-up;
+			};
+
+			ocellus_subghz_gdo: ocellus-subghz-gdo {
+				function = "gpio";
+				pins = "gpio6", "gpio13";
+				bias-disable;
+			};
+		};
+	};
+
+	/* Control bus: Linux master, Pico 2 slave at address 0x69 */
+	fragment@1 {
+		target = <&i2c1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c1_pins>;
+			clock-frequency = <400000>;
+			status = "okay";
+
+			ocellus_mcu: embedded-controller@69 {
+				compatible = "flipper,one-mcu";
+				reg = <0x69>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&ocellus_mcu_int>;
+				interrupt-parent = <&gpio>;
+				interrupts = <4 IRQ_TYPE_LEVEL_LOW>;
+				interrupt-controller;
+				#interrupt-cells = <1>;
+				wakeup-source;
+			};
+		};
+	};
+
+	/* The Pi's two generic spidev nodes are replaced by the display and the CC1101 */
+	fragment@2 {
+		target = <&spidev0>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@3 {
+		target = <&spidev1>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	/* CPU -> MCU framebuffer (+ Sub-GHz module on the same bus) */
+	fragment@4 {
+		target = <&spi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&spi0_pins &ocellus_spi_cs &ocellus_frame_active &ocellus_subghz_gdo>;
+			cs-gpios = <&gpio 8 GPIO_ACTIVE_LOW>, <&gpio 5 GPIO_ACTIVE_LOW>;
+			num-cs = <2>;
+			status = "okay";
+
+			ocellus_display: display@0 {
+				compatible = "flipper,one-display";
+				reg = <0>;
+				active-gpios = <&gpio 18 GPIO_ACTIVE_LOW>;
+				interrupts-extended = <&ocellus_mcu FOMCU_INT_SYSTEM_FRAME>;
+				spi-cpha;
+				spi-cpol;
+				/* 12 MHz as on the Sige5 (limit of a PL022 slave: 150 MHz / 12) */
+				spi-max-frequency = <12000000>;
+				spi-rx-bus-width = <0>;
+			};
+
+			/* CC1101 module (Sub-GHz) exposed as spidev: /dev/spidev0.1 */
+			subghz@1 {
+				compatible = "rohm,dh2228fv";
+				reg = <1>;
+				spi-max-frequency = <6500000>;
+			};
+		};
+	};
+
+	/* Linux console to the Pico: /dev/ttyAMA0, 1,500,000 baud */
+	fragment@5 {
+		target = <&uart0>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&uart0_pins>;
+			status = "okay";
+		};
+	};
+
+	/* RP1 PIO software UART: PN532 NFC by default -> /dev/ttyPIO0 */
+	fragment@6 {
+		target-path = "/";
+		__overlay__ {
+			ocellus_pio_uart: ocellus-pio-uart {
+				compatible = "raspberrypi,rp1-pio-uart";
+				tx-gpios = <&gpio 12 0>;
+				rx-gpios = <&gpio 17 0>;
+				status = "okay";
+			};
+		};
+	};
+
+	/* microSD J305: RP1 SD controller, GPIO22 to 27, 3.3 V only (like sdio-pi5.dtbo) */
+	fragment@7 {
+		target = <&rp1_mmc0>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&rp1_sdio0_22_27>;
+			status = "okay";
+		};
+	};
+
+	fragment@8 {
+		target = <&rp1_sdio_clk0>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	__overrides__ {
+		/* Fragments 7 and 8: microSD */
+		nosd = <0>, "-7-8";
+		/* PIO UART to the LoRa/GNSS module (GPIO19 TX, GPIO21 RX) */
+		pio_uart_lora = <&ocellus_pio_uart>, "tx-gpios:4=19",
+				<&ocellus_pio_uart>, "rx-gpios:4=21";
+		/* SPI clock of the image (tests above 12 MHz) */
+		display_hz = <&ocellus_display>, "spi-max-frequency:0";
+	};
+};
