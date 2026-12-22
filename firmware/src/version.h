@@ -1,0 +1,4 @@
+#pragma once
+#define OCELLUS_VERSION_MAJOR 2
+#define OCELLUS_VERSION_MINOR 1
+#define OCELLUS_VERSION_STR   "2.1"
