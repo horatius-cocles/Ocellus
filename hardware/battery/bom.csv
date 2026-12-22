@@ -1,0 +1,75 @@
+ref,value,package,role,manufacturer part,LCSC
+U101,BQ25798,VQFN-29 4x4,"2S buck-boost charger with power path, I2C address 0x6B",TI BQ25798RQMR,C2876593
+L101,2.2 uH 9.5 A,7x6.6x3 mm,Charger inductor (750 kHz),Changjiang FXL0630-2R2-M,C167218
+C101,100 nF 50 V X7R,0402,"VBUS, at the pin",Samsung CL05B104KB54PNC,C307331
+C102,10 uF 25 V X5R,0805,VBUS bulk,Samsung CL21A106KAYNNNE,C15850
+C103,10 uF 25 V X5R,0805,VBUS bulk,Samsung CL21A106KAYNNNE,C15850
+C104,100 nF 50 V X7R,0402,"PMID to GND, at the pins (hot loop)",Samsung CL05B104KB54PNC,C307331
+C105,10 uF 25 V X5R,0805,PMID bulk,Samsung CL21A106KAYNNNE,C15850
+C106,10 uF 25 V X5R,0805,PMID bulk,Samsung CL21A106KAYNNNE,C15850
+C107,10 uF 25 V X5R,0805,PMID bulk,Samsung CL21A106KAYNNNE,C15850
+C108,100 nF 50 V X7R,0402,"SYS to GND, at the pins (hot loop)",Samsung CL05B104KB54PNC,C307331
+C109,10 uF 25 V X5R,0805,SYS bulk,Samsung CL21A106KAYNNNE,C15850
+C110,10 uF 25 V X5R,0805,SYS bulk,Samsung CL21A106KAYNNNE,C15850
+C111,10 uF 25 V X5R,0805,SYS bulk,Samsung CL21A106KAYNNNE,C15850
+C112,10 uF 25 V X5R,0805,SYS bulk,Samsung CL21A106KAYNNNE,C15850
+C113,10 uF 25 V X5R,0805,SYS bulk,Samsung CL21A106KAYNNNE,C15850
+C114,10 uF 25 V X5R,0805,BAT bulk,Samsung CL21A106KAYNNNE,C15850
+C115,10 uF 25 V X5R,0805,BAT bulk,Samsung CL21A106KAYNNNE,C15850
+C116,100 nF 50 V X7R,0402,BAT,Samsung CL05B104KB54PNC,C307331
+C117,4.7 uF 25 V X5R,0603,"REGN (data sheet: 4.7 uF, 10 V)",Samsung CL10A475KA8NQNC (25 V),C69335
+C118,47 nF 25 V X7R,0402,BTST1 to SW1,Samsung CL05B473KB5VPNC (50 V),C307339
+C119,47 nF 25 V X7R,0402,BTST2 to SW2,Samsung CL05B473KB5VPNC (50 V),C307339
+C120,1 nF 50 V X7R,0402,SDRV to GND (no ship FET),FH 0402B102K500NT,C1523
+C121,100 nF 16 V,0402,HY2120 VDD,Samsung CL05B104KB54PNC (50 V),C307331
+C122,100 nF 16 V,0402,HY2120 VC,Samsung CL05B104KB54PNC (50 V),C307331
+C123,100 nF 16 V,0402,HY2213 VDD (lower cell),Samsung CL05B104KB54PNC (50 V),C307331
+C124,100 nF 16 V,0402,HY2213 VDD (upper cell),Samsung CL05B104KB54PNC (50 V),C307331
+R101,8.2 k 1 %,0402,"PROG: 2 cells, 750 kHz",UNI-ROYAL 0402WGF8201TCE,C25924
+R102,100 k 1 %,0402,"ILIM_HIZ divider, top (to REGN)",UNI-ROYAL 0402WGF1003TCE,C25741
+R103,56 k 1 %,0402,"ILIM_HIZ divider, bottom: 1.80 V = 1.0 A input clamp",UNI-ROYAL 0402WGF5602TCE,C25796
+R104,5.23 k 1 %,0402,"TS divider, top (to REGN), value of the TI evaluation board",Vishay CRCW04025K23FKED,C2076550
+R105,30.1 k 1 %,0402,"TS divider, bottom",UNI-ROYAL 0402WGF3012TCE,C29402
+R106,100 R,0402,BATP sense (data sheet: 100 ohm in series),UNI-ROYAL 0402WGF1000TCE,C25076
+R108,2.2 k,0402,Charge LED,UNI-ROYAL 0402WGF2201TCE,C25879
+R109,330 R,0402,HY2120 VDD,UNI-ROYAL 0402WGF3300TCE,C25104
+R110,330 R,0402,HY2120 VC (mid point),UNI-ROYAL 0402WGF3300TCE,C25104
+R111,2 k,0402,HY2120 CS,UNI-ROYAL 0402WGF2001TCE,C4109
+R112,100 R,0402,HY2213 VDD (lower cell),UNI-ROYAL 0402WGF1000TCE,C25076
+R113,100 R,0402,HY2213 VDD (upper cell),UNI-ROYAL 0402WGF1000TCE,C25076
+R114,100 R 0.25 W,1206,"Balancing load, lower cell (42 mA)",UNI-ROYAL 1206W4F1000T5E,C17901
+R115,100 R 0.25 W,1206,"Balancing load, upper cell (42 mA)",UNI-ROYAL 1206W4F1000T5E,C17901
+RT101,NTC 10 k B3380,0402,"Cell temperature, between the two cells",Murata NCP15XH103F03RC,C77131
+D101,LED red,0603,On while charging (STAT),KENTO KT-0603R,C2286
+F101,Fuse 6.3 A very fast,2410,"Plus lead of the cells, right at the clip (Littelfuse 451 NANO2)",Littelfuse 045106.3MRL,C178982
+U102,HY2120-CB,SOT-23-6,"2S protection: 4.28 V / 2.90 V per cell, 200 mV over-current",HYCON HY2120-CB,C116509
+U103,HY2213-BB3A,SOT-23-6,"Balancer, lower cell (4.20 V)",HYCON HY2213-BB3A,C113632
+U104,HY2213-BB3A,SOT-23-6,"Balancer, upper cell (4.20 V)",HYCON HY2213-BB3A,C113632
+Q101,AO4406A,SOIC-8,Discharge cut-off (OD),AOS AO4406A,C3279852
+Q102,AO4406A,SOIC-8,Charge cut-off (OC),AOS AO4406A,C3279852
+Q105,AO4402,SOIC-8,"Reverse-polarity switch of the upper cell (minus lead): 20 V, 7 mohm at 2.5 V, threshold 0.5 to 1.6 V",AOS AO4402,C115828
+Q106,AO4402,SOIC-8,Reverse-polarity switch of the lower cell (minus lead),AOS AO4402,C115828
+R116,47 k 1 %,0402,Gate of Q105 to its source (47 k: 5 uA of leakage of the AO3401A stays under 0.25 V): off unless Q107 pulls it up,UNI-ROYAL 0402WGF4702TCE,C25792
+R117,47 k 1 %,0402,Gate of Q106 to its source (47 k: 5 uA of leakage of the AO3401A stays under 0.25 V): off unless Q108 pulls it up,UNI-ROYAL 0402WGF4702TCE,C25792
+Q107,AO3401A,SOT-23,Gate drive of Q105 (P-MOSFET): on only when the upper cell is the right way round; its body diode turns Q105 off at once when the plus clip falls,AOS AO3401A,C15127
+Q108,AO3401A,SOT-23,Gate drive of Q106 (P-MOSFET): on only when the lower cell is the right way round,AOS AO3401A,C15127
+R120,22 R 1 %,0402,Between the drain of Q107 and the gate of Q105: damps the ringing of C125 with the cell inductance,UNI-ROYAL 0402WGF220JTCE,C25092
+R121,22 R 1 %,0402,Between the drain of Q108 and the gate of Q106,UNI-ROYAL 0402WGF220JTCE,C25092
+C125,22 nF 50 V X7R,0402,Gate to source of Q105: holds the gate down when the drain moves fast,FH 0402B223K500NT,C1532
+C126,22 nF 50 V X7R,0402,Gate to source of Q106: holds the gate down when the drain moves fast,FH 0402B223K500NT,C1532
+R118,100 k 1 %,0402,Gate of Q107 to the minus clip of the upper cell,UNI-ROYAL 0402WGF1003TCE,C25741
+R119,100 k 1 %,0402,Gate of Q108 to the minus clip of the lower cell,UNI-ROYAL 0402WGF1003TCE,C25741
+Q103,AO3400A,SOT-23,"Balancing switch, lower cell",AOS AO3400A,C20917
+Q104,AO3400A,SOT-23,"Balancing switch, upper cell",AOS AO3400A,C20917
+J101,"JST XH 5 pins, upright",THT,"To the main board: 1 SYS, 2 GND, 3 VBUS, 4 GND, 5 SYS (symmetric). Upright: a side-entry socket would face J102 of the main board 6.3 mm away, no room for two plugs",JST B5B-XH-A(LF)(SN),C157991
+J102,JST SH 4 pins (Qwiic),SMD,"I2C of the charger: 1 GND, 2 3V3, 3 SDA, 4 SCL",JST SM04B-SRSS-TB(LF)(SN),C160404
+BT101,21700 clip,THT,"Upper cell, plus end",MYOUNG MY-21700-01-J,C19184126
+BT102,21700 clip,THT,"Upper cell, minus end",MYOUNG MY-21700-01-J,C19184126
+BT103,21700 clip,THT,"Lower cell, plus end",MYOUNG MY-21700-01-J,C19184126
+BT104,21700 clip,THT,"Lower cell, minus end",MYOUNG MY-21700-01-J,C19184126
+TP101,SYS,pad 1 mm,Test point: system rail,,
+TP102,GND,pad 1 mm,Test point,,
+TP103,BAT,pad 1 mm,Test point: battery side of the charger,,
+TP104,VBUS,pad 1 mm,Test point,,
+TP105,REGN,pad 1 mm,Test point: 5 V regulator of the charger,,
+TP106,MID,pad 1 mm,Test point: mid point of the cells,,

@@ -1,0 +1,191 @@
+ref,value,package,role,manufacturer part,LCSC
+C2,47 uF 10 V X5R,1206,"5V_PI reservoir, after Q1",Samsung CL31A476MPHNNNE,C96123
+C134,47 uF 10 V X5R,1206,"5 V reserve next to the CM5 supply pins, with C2",Samsung CL31A476MPHNNNE,C96123
+C3,1 uF 25 V X5R,0402,Input of U3,Samsung CL05A105KA5NQNC,C52923
+C4,1 uF 25 V X5R,0402,Output of U3,Samsung CL05A105KA5NQNC,C52923
+C7,100 nF 50 V X7R,0402,Q1 gate to source: keeps Q1 off when 5 V appears suddenly (divider with C10),Samsung CL05B104KB54PNC,C307331
+C10,22 nF 50 V X7R,0402,"Q1 gate to drain: soft start of 5V_PI (about 6 V/ms, 1 A inrush)",FH 0402B223K500NT,C1532
+C101,1 uF 50 V X5R,0603,VBUS decoupling,Samsung CL10A105KB8NNNC,C15849
+C115,22 uF 25 V X5R,1206,Input of the 5 V converter,Samsung CL31A226KAHNNNE,C12891
+C116,22 uF 25 V X5R,1206,Input of the 5 V converter,Samsung CL31A226KAHNNNE,C12891
+C117,100 nF 50 V X7R,0402,"Input of the 5 V converter, high frequency",Samsung CL05B104KB54PNC,C307331
+C118,100 nF 50 V X7R,0402,Bootstrap of the 5 V converter,Samsung CL05B104KB54PNC,C307331
+C119,22 uF 25 V X5R,1206,Output of the 5 V converter,Samsung CL31A226KAHNNNE,C12891
+C120,22 uF 25 V X5R,1206,Output of the 5 V converter,Samsung CL31A226KAHNNNE,C12891
+C121,22 uF 25 V X5R,1206,Output of the 5 V converter,Samsung CL31A226KAHNNNE,C12891
+C122,22 uF 25 V X5R,1206,Output of the 5 V converter,Samsung CL31A226KAHNNNE,C12891
+C123,22 nF 50 V X7R,0402,"Soft start of the 5 V converter, 2.2 ms",FH 0402B223K500NT,C1532
+C124,4.7 uF 25 V X5R,0603,VREG5 of U105,Samsung CL10A475KA8NQNC,C69335
+C125,1 uF 25 V X5R,0402,VDD of the CH221K,Samsung CL05A105KA5NQNC,C52923
+C126,100 nF 50 V X7R,0402,"Reference pin of the ESD array D306 (pin 5, not tied to VBUS)",Samsung CL05B104KB54PNC,C307331
+C127,100 nF 50 V X7R,0603,Charge pump of U107 (VCAP to ANODE),Yageo CC0603KRX7R9BB104,C14663
+C128,100 nF 50 V X7R,0603,Charge pump of U108 (VCAP to ANODE),Yageo CC0603KRX7R9BB104,C14663
+C129,100 pF 50 V C0G,0402,"Feed-forward capacitor across R112 (5.1 V converter), TI table 8-2: 100 to 220 pF",FH 0402CG101J500NT,C1546
+C131,100 nF 50 V X7R,0603,ANODE of U107 to ground (data sheet: at least 22 nF),Yageo CC0603KRX7R9BB104,C14663
+C132,100 nF 50 V X7R,0603,ANODE of U108 to ground (data sheet: at least 22 nF),Yageo CC0603KRX7R9BB104,C14663
+C133,22 uF 25 V X5R,1206,"Output of the 5 V converter, next to the input of Q1",Samsung CL31A226KAHNNNE,C12891
+C201,22 uF 25 V X5R,1206,Input of the 3.3 V converter,Samsung CL31A226KAHNNNE,C12891
+C202,22 uF 25 V X5R,1206,Input of the 3.3 V converter,Samsung CL31A226KAHNNNE,C12891
+C203,100 nF 50 V X7R,0402,"Input of the 3.3 V converter, high frequency",Samsung CL05B104KB54PNC,C307331
+C204,100 nF 50 V X7R,0402,Bootstrap of the 3.3 V converter,Samsung CL05B104KB54PNC,C307331
+C205,22 uF 25 V X5R,1206,Output of the 3.3 V converter,Samsung CL31A226KAHNNNE,C12891
+C206,22 uF 25 V X5R,1206,Output of the 3.3 V converter,Samsung CL31A226KAHNNNE,C12891
+C207,22 uF 25 V X5R,1206,Output of the 3.3 V converter,Samsung CL31A226KAHNNNE,C12891
+C208,100 uF 6.3 V X5R (1206 part on the 1210 pads),1206,3.3 V reserve for the current peaks of the M.2 modules,Samsung CL31A107MQHNNNE,C15008
+C209,22 nF 50 V X7R,0402,Soft start of the 3.3 V converter,FH 0402B223K500NT,C1532
+C210,4.7 uF 25 V X5R,0603,VREG5 of U205,Samsung CL10A475KA8NQNC,C69335
+C211,22 uF 25 V X5R,0805,3.3 V reserve of the M.2 key M slot,Samsung CL21A226MAQNNNE,C45783
+C212,22 uF 25 V X5R,0805,3.3 V reserve of the M.2 key M slot,Samsung CL21A226MAQNNNE,C45783
+C213,100 nF 50 V X7R,0402,Decoupling of the M.2 key M slot,Samsung CL05B104KB54PNC,C307331
+C214,100 nF 50 V X7R,0402,"USB 3 coupling, RTL8153B to CM5",Samsung CL05B104KB54PNC,C307331
+C215,100 nF 50 V X7R,0402,"USB 3 coupling, RTL8153B to CM5",Samsung CL05B104KB54PNC,C307331
+C216,10 uF 10 V X5R,0603,5 V input of the RTL8153B,Samsung CL10A106KP8NNNC,C19702
+C217,100 nF 50 V X7R,0402,5 V input of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C218,4.7 uF 25 V X5R,0603,Output of the internal 3.3 V regulator of the RTL8153B,Samsung CL10A475KA8NQNC,C69335
+C219,100 nF 50 V X7R,0402,3.3 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C220,100 nF 50 V X7R,0402,3.3 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C221,100 nF 50 V X7R,0402,3.3 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C222,100 nF 50 V X7R,0402,3.3 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C223,4.7 uF 25 V X5R,0603,Output of the internal 1.0 V regulator of the RTL8153B,Samsung CL10A475KA8NQNC,C69335
+C224,4.7 uF 25 V X5R,0603,Output of the internal 1.0 V regulator of the RTL8153B,Samsung CL10A475KA8NQNC,C69335
+C225,100 nF 50 V X7R,0402,1.0 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C226,100 nF 50 V X7R,0402,1.0 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C227,100 nF 50 V X7R,0402,1.0 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C228,100 nF 50 V X7R,0402,1.0 V decoupling of the RTL8153B,Samsung CL05B104KB54PNC,C307331
+C229,1 uF 25 V X5R,0402,DVDD10_UPS of the RTL8153B,Samsung CL05A105KA5NQNC,C52923
+C230,18 pF 50 V C0G (load of the 12 pF crystal),0402,Load of the 25 MHz crystal,FH 0402CG180J500NT,C1549
+C231,18 pF 50 V C0G (load of the 12 pF crystal),0402,Load of the 25 MHz crystal,FH 0402CG180J500NT,C1549
+C232,100 nF 50 V X7R,0402,Transformer centre taps of J204,Samsung CL05B104KB54PNC,C307331
+C233,22 uF 25 V X5R,0805,"3.3 V reserve of the M.2 key B slot (Wi-Fi module, 755 mA peak)",Samsung CL21A226MAQNNNE,C45783
+C234,22 uF 25 V X5R,0805,"3.3 V reserve of the M.2 key B slot (Wi-Fi module, 755 mA peak)",Samsung CL21A226MAQNNNE,C45783
+C235,100 nF 50 V X7R,0402,Decoupling of the M.2 key B slot,Samsung CL05B104KB54PNC,C307331
+C240,100 pF 50 V C0G,0402,"Feed-forward capacitor across R201 (3.3 V converter), TI table 8-2: 100 to 220 pF",FH 0402CG101J500NT,C1546
+C241,100 nF 50 V X7R,0402,"3.3 V of the Ethernet chip, under pin 33",Samsung CL05B104KB54PNC,C307331
+C242,100 nF 50 V X7R,0402,"3.3 V of the Ethernet chip, under pins 39 and 40",Samsung CL05B104KB54PNC,C307331
+C301,100 nF 50 V X7R,0402,Transformer centre taps of J301,Samsung CL05B104KB54PNC,C307331
+C302,10 uF 10 V X5R,0603,Input of U301,Samsung CL10A106KP8NNNC,C19702
+C303,100 uF 6.3 V X5R (1206 part on the 1210 pads),1206,VBUS reserve of the USB-A port (the USB standard asks for 120 uF),Samsung CL31A107MQHNNNE,C15008
+C304,100 nF 50 V X7R,0402,"HDMI 5 V, at the connector",Samsung CL05B104KB54PNC,C307331
+C305,10 uF 10 V X5R,0603,Supply of the microSD socket,Samsung CL10A106KP8NNNC,C19702
+C306,10 uF 10 V X5R,0603,Input of U303,Samsung CL10A106KP8NNNC,C19702
+C307,10 uF 10 V X5R,0603,5 V output of the expansion port,Samsung CL10A106KP8NNNC,C19702
+C308,10 uF 10 V X5R,0603,Input of U304,Samsung CL10A106KP8NNNC,C19702
+C309,10 uF 10 V X5R,0603,3.3 V output of the expansion port,Samsung CL10A106KP8NNNC,C19702
+C310,100 nF 50 V X7R,0402,Input of U305,Samsung CL05B104KB54PNC,C307331
+C311,100 nF 50 V X7R,0402,Input of U306,Samsung CL05B104KB54PNC,C307331
+CM1,CM5 socket: 2 x Hirose DF40C-100DS-0.4V(51). The CM5 itself is plugged in by hand,DF40C-100DS,"Processor, memory, eMMC storage and Wi-Fi",Hirose DF40C-100DS-0.4V(51),C597931
+D1,Schottky diode 1 A 40 V,SOD-123,5V_IN to VSYS of the Pico,JSCJ B5819W,C8598
+D4,LED green,0603,5V_PI indicator,KENTO KT-0603G,C12624
+D5,LED green,0603,3V3_PCIE indicator,KENTO KT-0603G,C12624
+D101,TVS diode 12 V,SOD-123FL,"VBUS protection: 9 V negotiated, clamps below the 20 V limit of the converters",MDD SMF12A,C123800
+D302,"ESD array, 4 lines",USON-10 2.5x1,"HDMI ESD protection, pairs TX2 and TX1",TI TPD4E05U06DQAR,C138714
+D303,"ESD array, 4 lines",USON-10 2.5x1,"HDMI ESD protection, pairs TX0 and clock",TI TPD4E05U06DQAR,C138714
+D304,"ESD array, 4 lines",USON-10 2.5x1,ESD protection of the USB 3 pairs of the USB-A port,TI TPD4E05U06DQAR,C138714
+D305,"ESD array, USB 2",SOT-23-6,"ESD protection of D+, D- and VBUS of the USB-A port",ST USBLC6-2SC6,C7519
+D306,"ESD array, USB 2",SOT-23-6,ESD protection of D+ and D- of the USB-C port,ST USBLC6-2SC6,C7519
+J2,"JST GH 15 pins, side entry (display)",SMD,"3.5 inch touch display (15-wire cable, JST GH plug at both ends, pin n to pin n)",JST SM15B-GHS-TB(LF)(SN),C265027
+J10,"Socket 2x10, 2.54 mm, right angle (expansion port)",THT,"Expansion port: SPI, UART, GPIO, switched 5 V and 3.3 V",Ckmtw B-2200R20P-B120,C124406
+J11,"JST SH 4 pins, side entry (Qwiic)",SMD,I2C expansion on the Pico side (Qwiic / STEMMA QT sensors),JST SM04B-SRSS-TB(LF)(SN),C160404
+J13,"JST SH 12 pins, side entry (front panel)",SMD,Cable to the front panel board (pin n to pin n),JST SM12B-SRSS-TB(LF)(SN),C160411
+J101,"USB-C receptacle, 16 pins",SMD,"USB-C charging input, Power Delivery sink",HRO TYPE-C-31-M-12,C165948
+J102,"JST XH 5 pins, side entry (battery board)",THT,"Battery board: battery rail (1 and 5), ground (2 and 4), VBUS (3)",JST S5B-XH-A(LF)(SN),C263757
+J103,"JST SH 4 pins, side entry",SMD,Battery board: 3.3 V and I2C of the charger (standard Qwiic cable),JST SM04B-SRSS-TB(LF)(SN),C160404
+J105,Test pads FORCE 5V (bridge them to power the CM5 without the Pico): nothing to place,pads,Service: forces the 5 V switch of the CM5 on,,
+J202,"M.2 socket, key M, 4.2 mm",SMD,2242 module on the PCIe lane of the CM5 (NPU or SSD),TE 1-2199230-5,C590854
+J204,RJ45 gigabit jack with magnetics and 2 LEDs,THT,Second Ethernet port,HanRun HR911130C,C50933
+J207,"M.2 socket, key B, 4.2 mm",SMD,2230 key B module on USB (Wi-Fi with monitor mode),TE 2199230-3,C590859
+J301,RJ45 gigabit jack with magnetics and 2 LEDs,THT,First Ethernet port (PHY of the CM5),HanRun HR911130C,C50933
+J302,"USB-A 3.0 receptacle, right angle",THT,"External USB 3 port, wired directly to the CM5",HRO U-A-39DD-Y-2,C707319
+J303,"JST SH 4 pins, side entry",SMD,"Optional CM5 fan (Raspberry Pi 5 pin-out: 5 V, PWM, ground, tachometer)",JST SM04B-SRSS-TB(LF)(SN),C160404
+J304,HDMI type A receptacle,SMD,HDMI0 video output of the CM5,Amphenol 10029449-111RLF,C427307
+J305,"microSD socket, push-push",SMD,"Data microSD card, next to the eMMC (GPIO 22 to 27)",Molex 104031-0811,C585350
+L102,"3.3 uH, 12 A saturation",6.5x6.3x3.1,Inductor of the 5 V converter (400 kHz),Coilcraft XAL6030-332MEC,C19191620
+L201,"2.2 uH, 15.9 A saturation (1.5 uH not stocked)",6.5x6.3x3.1,Inductor of the 3.3 V converter (800 kHz),Coilcraft XAL6030-222MEC,C5440776
+L202,"2.2 uH, 2.3 A",2520,Inductor of the internal 1.0 V regulator of the RTL8153B,Murata DFE252012F-2R2M=P2,C576403
+M201,"Solder-in standoff M2, 2.5 mm",SMD,End screw of the 2242 module,Sinhoo SMTSO2025CTJ,C2916321
+M203,"Solder-in standoff M2, 2.5 mm",SMD,End screw of the 2230 module,Sinhoo SMTSO2025CTJ,C2916321
+Q1,P-channel MOSFET 30 V 20 A,SO-8,5 V switch of the CM5 (5V_IN to 5V_PI),UMW IRF9310TR,C5236693
+Q2,N-channel MOSFET 30 V,SOT-23,Gate drive of Q1 (PWR_EN),AOS AO3400A,C20917
+Q3,N-channel MOSFET 30 V,SOT-23,"Simulated nRPIBOOT press, driven by the Pico",AOS AO3400A,C20917
+Q4,N-channel MOSFET 30 V,SOT-23,"Simulated power button press, driven by the Pico",AOS AO3400A,C20917
+Q11,N-channel MOSFET 30 V 13 A,SOIC-8,Ideal diode of the USB-C input,AOS AO4406A,C3279852
+Q12,N-channel MOSFET 30 V 13 A,SOIC-8,Ideal diode of the battery input,AOS AO4406A,C3279852
+R1,220 k 1 %,0402,Q1 gate to source pull-up (off by default),UNI-ROYAL 0402WGF2203TCE,C25767
+R2,22 k 1 %,0402,"Q1 gate to Q2 drain (VGS = -4.5 V, sets the soft start slope with C10)",UNI-ROYAL 0402WGF2202TCE,C25768
+R3,100 k 1 %,0402,Q2 gate pull-down,UNI-ROYAL 0402WGF1003TCE,C25741
+R8,10 k 1 %,0402,Pull-up of CPU_INT_N to PI_3V3,UNI-ROYAL 0402WGF1002TCE,C25744
+R9,1 k 1 %,0402,"Series resistor, Pico TX to CM5 RX (limits the injected current)",UNI-ROYAL 0402WGF1001TCE,C11702
+R10,33 R 1 %,0402,"Series resistor, CM5 TX to Pico RX",Yageo RC0402FR-0733RL,C138002
+R11,33 R 1 %,0402,"Series resistor, SPI clock",Yageo RC0402FR-0733RL,C138002
+R12,33 R 1 %,0402,"Series resistor, SPI MOSI",Yageo RC0402FR-0733RL,C138002
+R13,33 R 1 %,0402,"Series resistor, SPI CS0",Yageo RC0402FR-0733RL,C138002
+R14,33 R 1 %,0402,"Series resistor, FRAME_ACTIVE",Yageo RC0402FR-0733RL,C138002
+R17,4.7 k 1 %,0402,Pull-up of I2C_SENS_SDA,UNI-ROYAL 0402WGF4701TCE,C25900
+R18,4.7 k 1 %,0402,Pull-up of I2C_SENS_SCL,UNI-ROYAL 0402WGF4701TCE,C25900
+R21,100 k 1 %,0402,Q3 gate pull-down,UNI-ROYAL 0402WGF1003TCE,C25741
+R22,10 k 1 %,0402,Q4 gate pull-down,UNI-ROYAL 0402WGF1002TCE,C25744
+R24,10 k 1 %,0402,Holds SD_CS of the display module high (its card reader is not used),UNI-ROYAL 0402WGF1002TCE,C25744
+R25,10 k 1 %,0402,Pull-up of the fan PWM to the 3.3 V of the CM5,UNI-ROYAL 0402WGF1002TCE,C25744
+R26,1 k 1 %,0402,RTC backup supply of the CM5 from the always-on 3.3 V,UNI-ROYAL 0402WGF1001TCE,C11702
+R27,47 k 1 %,0402,Pull-up of SD_CMD (microSD),UNI-ROYAL 0402WGF4702TCE,C25792
+R28,47 k 1 %,0402,Pull-up of SD_DAT0 (microSD),UNI-ROYAL 0402WGF4702TCE,C25792
+R29,47 k 1 %,0402,Pull-up of SD_DAT1 (microSD),UNI-ROYAL 0402WGF4702TCE,C25792
+R30,47 k 1 %,0402,Pull-up of SD_DAT2 (microSD),UNI-ROYAL 0402WGF4702TCE,C25792
+R31,47 k 1 %,0402,Pull-up of SD_DAT3 (microSD),UNI-ROYAL 0402WGF4702TCE,C25792
+R32,3.3 k 1 %,0402,Current of the 5V_PI indicator,UNI-ROYAL 0402WGF3301TCE,C25890
+R33,1 k 1 %,0402,Current of the 3V3_PCIE indicator,UNI-ROYAL 0402WGF1001TCE,C11702
+R112,75 k 1 %,0402,"Feedback, top: 0.6 x (1 + 75 / 10) = 5.1 V",UNI-ROYAL 0402WGF7502TCE,C25798
+R113,10 k 1 %,0402,"Feedback, bottom",UNI-ROYAL 0402WGF1002TCE,C25744
+R114,36 k 1 %,0402,"EN divider, top: on at 5.6 V (6.0 V worst case), off at 5.1 V",Yageo RC0402FR-0736KL,C137999
+R115,10 k 1 %,0402,"EN divider, bottom",UNI-ROYAL 0402WGF1002TCE,C25744
+R116,150 k 1 %,0402,"MODE, top (DCM, 6 A, 400 kHz)",UNI-ROYAL 0402WGF1503TCE,C25755
+R117,51 k 1 %,0402,"MODE, bottom",UNI-ROYAL 0402WGF5102TCE,C25794
+R118,5.1 k 1 %,0402,CC1: declares a sink,UNI-ROYAL 0402WGF5101TCE,C25905
+R119,5.1 k 1 %,0402,CC2: declares a sink,UNI-ROYAL 0402WGF5101TCE,C25905
+R121,1 k 1 %,0402,VDD of the CH221K from VBUS,UNI-ROYAL 0402WGF1001TCE,C11702
+R122,20 k 1 %,0402,"Requested voltage: 20 k = 9 V (47 k = 12 V, 100 k = 15 V, 200 k = 20 V; only 9 V is allowed on this board)",UNI-ROYAL 0402WGF2002TCE,C25765
+R201,45.3 k 1 %,0402,"Feedback, top: 0.6 x (1 + 45.3 / 10) = 3.32 V",Kamaya RMC10K4532FTH,C323646
+R202,10 k 1 %,0402,"Feedback, bottom",UNI-ROYAL 0402WGF1002TCE,C25744
+R203,10 k 1 %,0402,EN of the 3.3 V converter: follows the 3.3 V of the CM5,UNI-ROYAL 0402WGF1002TCE,C25744
+R204,100 k 1 %,0402,EN pull-down: M.2 slots off while the CM5 is off,UNI-ROYAL 0402WGF1003TCE,C25741
+R205,91 k 1 %,0402,"MODE, top (DCM, 6 A, 800 kHz)",Yageo RC0402FR-0791KL,C327323
+R206,51 k 1 %,0402,"MODE, bottom",UNI-ROYAL 0402WGF5102TCE,C25794
+R208,10 k 1 %,0402,ENSWREG high: 1.0 V switching regulator of the RTL8153B,UNI-ROYAL 0402WGF1002TCE,C25744
+R209,2.49 k 1 %,0402,RSET of the RTL8153B,UNI-ROYAL 0402WGF2491TCE,C25884
+R210,510 R 1 %,0402,Green LED of J204 (link and activity),UNI-ROYAL 0402WGF5100TCE,C25123
+R211,10 k 1 %,0402,FULL_CARD_POWER_OFF# high: module on,UNI-ROYAL 0402WGF1002TCE,C25744
+R212,10 k 1 %,0402,W_DISABLE1# high: radio on,UNI-ROYAL 0402WGF1002TCE,C25744
+R301,510 R 1 %,0402,Green LED of J301 (activity),UNI-ROYAL 0402WGF5100TCE,C25123
+R302,24.9 k 1 %,0402,Current limit of the USB-A port: 1.06 A typical,Panasonic ERJ2RKF2492X,C409904
+R303,100 k 1 %,0402,USB-A port off until the CM5 asks for it,UNI-ROYAL 0402WGF1003TCE,C25741
+R305,100 k 1 %,0402,Expansion port off until the Pico turns it on,UNI-ROYAL 0402WGF1003TCE,C25741
+R306,10 k 1 %,0402,Pull-up of the shared fault line of the expansion port,UNI-ROYAL 0402WGF1002TCE,C25744
+R307,56 k 1 %,0402,5 V limit of the expansion port: 0.5 A typical,UNI-ROYAL 0402WGF5602TCE,C25796
+R308,56 k 1 %,0402,3.3 V limit of the expansion port: 0.5 A typical,UNI-ROYAL 0402WGF5602TCE,C25796
+R310,24.9 k 1 %,0402,Current limit of U305,Panasonic ERJ2RKF2492X,C409904
+R311,56 k 1 %,0402,HDMI 5 V limit: 0.5 A typical,UNI-ROYAL 0402WGF5602TCE,C25796
+SW101,Slide switch SPDT,SMD 6.7x2.6,"Full stop (EN of the 5 V converter to ground), right side of the device",C&K PCM12SMTR,C221841
+TP1,"Test point, bare 1 mm pad: nothing to place",pad,GND,,
+TP2,"Test point, bare 1 mm pad: nothing to place",pad,A_VBUS,,
+TP3,"Test point, bare 1 mm pad: nothing to place",pad,A_SYS,,
+TP4,"Test point, bare 1 mm pad: nothing to place",pad,5V_IN,,
+TP5,"Test point, bare 1 mm pad: nothing to place",pad,5V_PI,,
+TP6,"Test point, bare 1 mm pad: nothing to place",pad,3V3_PCIE,,
+TP7,"Test point, bare 1 mm pad: nothing to place",pad,3V3_P,,
+TP8,"Test point, bare 1 mm pad: nothing to place",pad,PI_3V3,,
+TP9,"Test point, bare 1 mm pad: nothing to place",pad,UART_PI_TX,,
+TP10,"Test point, bare 1 mm pad: nothing to place",pad,UART_PI_RX,,
+U1,"Pico socket: 2 x socket strip 1x20, 2.54 mm, 8.5 mm high. The Pico 2 H itself is plugged in by hand",THT,"Power, front panel and display controller (removable)",Kinghelm KH-2.54FH-1X20P-H8.5,C2905423
+U3,3.3 V regulator 500 mA (same pin-out as AP2112K-3.3),SOT-23-5,"3.3 V for the display and the front panel logic (3V3_P)",Richtek RT9013-33GB,C47773
+U105,8 A buck converter,VQFN-HR 3.5x3.5,5.1 V converter,TI TPS568215RNNR,C473367
+U106,USB PD sink controller (requests 9 V),SOT-23-6,USB Power Delivery: asks for 9 V,WCH CH221K,C5125736
+U107,Ideal diode controller,SOT-23-6,"Ideal diode of the USB-C input, drives Q11",TI LM74700QDBVRQ1,C2941042
+U108,Ideal diode controller,SOT-23-6,"Ideal diode of the battery input, drives Q12",TI LM74700QDBVRQ1,C2941042
+U203,USB 3 to gigabit Ethernet,QFN-40 5x5,Second Ethernet port on USB 3 (r8152 driver of Linux),Realtek RTL8153B-VB-CG,C2802072
+U205,8 A buck converter,VQFN-HR 3.5x3.5,3.3 V converter of the M.2 slots (6 A limit),TI TPS568215RNNR,C473367
+U301,Current-limited power switch,SOT-23-6,Current-limited VBUS of the USB-A port,TI TPS2553DBVR,C55266
+U303,Current-limited power switch,SOT-23-6,Current-limited 5 V of the expansion port,TI TPS2553DBVR,C55266
+U304,Current-limited power switch,SOT-23-6,Current-limited 3.3 V of the expansion port,TI TPS2553DBVR,C55266
+U305,Current-limited power switch,SOT-23-6,"5 V switch of the second Ethernet chip, turned on by the CM5 with its USB ports",TI TPS2553DBVR,C55266
+U306,Current-limited power switch,SOT-23-6,"Current-limited 5 V of the HDMI port, blocks current coming back from the screen",TI TPS2553DBVR,C55266
+Y201,"Crystal 25 MHz, 10 ppm, 12 pF",3225,Clock of the RTL8153B,YXC X322525MOB4SI,C9006
